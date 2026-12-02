@@ -17,8 +17,13 @@ export const GET = route(async (req) => {
     prisma.emailDelivery.findMany({ where: { orgId: ctx.org.id, status: "FAILED" }, orderBy: { failedAt: "desc" }, take: 5, select: { id: true, envelopeId: true, toEmail: true, type: true, lastError: true, failedAt: true } }),
   ]);
   const e = env();
+  // The panel shows host:port; for the SES API that is the regional HTTPS endpoint.
+  const server =
+    e.MAIL_TRANSPORT === "ses"
+      ? { host: `Amazon SES API, email.${e.SES_REGION || "default region"}.amazonaws.com`, port: 443, secure: true }
+      : { host: e.SMTP_HOST, port: e.SMTP_PORT, secure: e.SMTP_SECURE };
   return json({
-    smtp: { ok: smtp.ok, error: smtp.error ?? null, checkedAt: smtp.checkedAt, host: e.SMTP_HOST, port: e.SMTP_PORT, secure: e.SMTP_SECURE, from: e.MAIL_FROM },
+    smtp: { ok: smtp.ok, error: smtp.error ?? null, checkedAt: smtp.checkedAt, ...server, from: e.MAIL_FROM },
     last24h: { sent, failed },
     queued,
     recentFailures,

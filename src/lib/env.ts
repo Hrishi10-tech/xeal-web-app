@@ -18,6 +18,14 @@ const schema = z.object({
   SMTP_USER: z.string().optional().default(""),
   SMTP_PASS: z.string().optional().default(""),
   MAIL_FROM: z.string().default("Xeal <no-reply@xeal.local>"),
+  // smtp (default): SMTP_* above. ses: Amazon SES v2 API over HTTPS (port 443), for hosts that block outgoing
+  // SMTP ports (e.g. Railway Hobby). Credentials: SES_ACCESS_KEY_ID/SES_SECRET_ACCESS_KEY, else the AWS default
+  // chain (EC2/ECS role). SES_ENDPOINT is only for local testing against an SES-compatible stub.
+  MAIL_TRANSPORT: z.enum(["smtp", "ses"]).default("smtp"),
+  SES_REGION: z.string().optional().default(""),
+  SES_ACCESS_KEY_ID: z.string().optional().default(""),
+  SES_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  SES_ENDPOINT: z.string().optional().default(""),
   STORAGE_DRIVER: z.enum(["s3", "local"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default("./.data/storage"),
   S3_ENDPOINT: z.string().optional().default(""),

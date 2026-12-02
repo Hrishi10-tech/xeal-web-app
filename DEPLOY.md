@@ -152,6 +152,7 @@ with a default secret, a development mail sink, a `.local` sender, a non-https U
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `xeal` / `openssl rand -hex 24` / `xeal` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Your relay, e.g. `email-smtp.eu-west-1.amazonaws.com` / `587` / `false` (`465` with `true` for implicit TLS). |
 | `SMTP_USER` / `SMTP_PASS` | Relay credentials. |
+| `MAIL_TRANSPORT` | `smtp` (default) uses the `SMTP_*` values. `ses` sends through the Amazon SES API over HTTPS instead: set `SES_REGION`, leave the `SMTP_*` values empty, and add `ses:SendRawEmail` to the instance role (no keys needed on EC2). Use it where outgoing SMTP ports are blocked. |
 | `MAIL_FROM` | `Xeal <sign@example.com>`, on a domain you authenticate in step 6. |
 | `S3_BUCKET` / `S3_REGION` | The documents bucket and its region from step 1a, e.g. `xeal-docs-123456789012` / `ap-south-1`. |
 | `S3_ENDPOINT` / `S3_FORCE_PATH_STYLE` | Leave the endpoint empty and path style `false` for AWS S3. For R2 or another S3-compatible store, set its endpoint (usually with path style `true`). |
@@ -359,3 +360,65 @@ server", because their records were rolled back. Prefer fixing forward when a re
 | Storage used by documents | `aws s3 ls s3://xeal-docs-<account> --recursive --summarize \| tail -2` |
 | Rotate the seal certificate | Put the new P12 in `SIGNING_P12_BASE64` / `SIGNING_P12_PASSPHRASE`, add the *old* certificate's fingerprint (step 4) to `SEAL_TRUSTED_FINGERPRINTS`, then `xc up -d`. Envelopes keep the fingerprint they were sealed with. |
 | OS updates | `sudo apt-get update && sudo apt-get -y upgrade`, then reboot. Containers restart on their own (`restart: unless-stopped`). |
+
+---
+
+## Appendix: deploying on Railway
+
+Railway builds the `Dockerfile` from the repository and terminates HTTPS itself, for its `*.up.railway.app` domain
+and for custom domains. `docker-compose.prod.yml` and Caddy are not used, so every setting is a Railway variable.
+
+**Services**
+
+| Service | Setup |
+|---------|-------|
+| Postgres | Add Railway's PostgreSQL. |
+| App | Deploy from the GitHub repo. Settings → Networking → generate a domain. Health check path: `/api/health`. |
+| Worker (optional) | The same repo as a second service, start command `xeal-entrypoint worker`, same variables, and `WORKER_MODE=off` on the app. For a single instance, skip it and set `WORKER_MODE=inline` on the app. |
+
+**Email.** Railway's Hobby plan blocks outgoing SMTP ports (25, 465, 587), so SMTP times out with `ETIMEDOUT`.
+Use `MAIL_TRANSPORT=ses`, which sends through the Amazon SES API over HTTPS (port 443). Verify the sending domain
+in SES (DKIM, custom MAIL FROM, DMARC) and request production access first.
+
+**IAM user.** Railway has no AWS instance role, so create one IAM user (no console access) with an access key for
+"Application running outside AWS", and this policy:
+
+```json
+{ "Version": "2012-10-17", "Statement": [
+  { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::xeal-docs-<account>" },
+  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": "arn:aws:s3:::xeal-docs-<account>/*" },
+  { "Effect": "Allow", "Action": "ses:SendRawEmail", "Resource": "arn:aws:ses:<region>:<account>:identity/*" }
+]}
+```
+
+**Variables** (on the app, and the worker if you run one):
+
+```ini
+NODE_ENV=production
+APP_URL=https://<app>.up.railway.app            # or the custom domain
+BETTER_AUTH_URL=https://<app>.up.railway.app
+BETTER_AUTH_SECRET=<openssl rand -base64 32>
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+TRUSTED_PROXY_HOPS=1
+WORKER_MODE=inline                               # or off, with the worker service
+MAIL_TRANSPORT=ses
+SES_REGION=<region where the domain is verified>
+SES_ACCESS_KEY_ID=<IAM user key>
+SES_SECRET_ACCESS_KEY=<IAM user secret>
+MAIL_FROM=Xeal <sign@yourcompany.com>            # on the SES-verified domain
+STORAGE_DRIVER=s3
+S3_BUCKET=xeal-docs-<account>
+S3_REGION=<bucket region>
+S3_ACCESS_KEY_ID=<IAM user key>
+S3_SECRET_ACCESS_KEY=<IAM user secret>
+SIGNING_P12_BASE64=<base64 -w0 xeal-seal.p12>
+SIGNING_P12_PASSPHRASE=<passphrase>
+TSA_URL=http://timestamp.digicert.com
+SIGNUP_MODE=invite
+ADMIN_BOOTSTRAP_EMAIL=you@yourcompany.com
+```
+
+**Check:** the deploy log shows `[xeal] Amazon SES API connection verified`, `/api/health` answers `200`, and
+Settings → Email → **Send test email** arrives with SPF, DKIM and DMARC passing. After the first signing, the
+Certificate of Completion should show the signer's real IP address; if it shows a Railway address, adjust
+`TRUSTED_PROXY_HOPS`.

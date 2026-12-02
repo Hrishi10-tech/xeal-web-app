@@ -15,11 +15,17 @@ x-app-env: &app-env
   DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-xeal}
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
-  SMTP_PORT: ${SMTP_PORT:?set SMTP_PORT}
-  SMTP_SECURE: ${SMTP_SECURE:?set SMTP_SECURE}
-  SMTP_USER: ${SMTP_USER:?set SMTP_USER}
-  SMTP_PASS: ${SMTP_PASS:?set SMTP_PASS}
+  # Email: smtp (default) uses SMTP_*; ses uses the Amazon SES API over HTTPS (SES_REGION, and SES keys or the
+  # instance role). The boot guard refuses to start if the chosen transport is not configured.
+  MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SES_REGION: ${SES_REGION:-}
+  SES_ACCESS_KEY_ID: ${SES_ACCESS_KEY_ID:-}
+  SES_SECRET_ACCESS_KEY: ${SES_SECRET_ACCESS_KEY:-}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
   STORAGE_DRIVER: s3
   # AWS S3 by default: leave S3_ENDPOINT empty and the SDK uses the regional AWS endpoint.

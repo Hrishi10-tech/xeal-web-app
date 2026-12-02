@@ -23,8 +23,9 @@ async function beat(startedAt: Date) {
 async function start() {
   const boss = await getBoss();
   const smtp = await verifySmtp(0);
-  if (smtp.ok) console.log("[xeal] SMTP connection verified");
-  else console.error(`[xeal] SMTP verification failed: ${smtp.error}. Emails will be retried.`);
+  const via = process.env.MAIL_TRANSPORT === "ses" ? "Amazon SES API" : "SMTP";
+  if (smtp.ok) console.log(`[xeal] ${via} connection verified`);
+  else console.error(`[xeal] ${via} verification failed: ${smtp.error}. Emails will be retried.`);
 
   // One job = one delivery = one email. A failure never re-sends anything else.
   await boss.work<{ deliveryId: string }>(QUEUES.email, { batchSize: 1, pollingIntervalSeconds: 1 }, async ([job]) => {

@@ -22,9 +22,14 @@ export function productionGuardErrors(e: Record<string, string | undefined>): st
   if (!secret || KNOWN_DEFAULT_SECRETS.has(secret) || /change[-_ ]?me/i.test(secret)) {
     errors.push("BETTER_AUTH_SECRET is missing or a known default. Generate one: openssl rand -base64 32");
   }
-  const smtpHost = (e.SMTP_HOST ?? "").trim().toLowerCase();
-  if (!smtpHost || smtpHost === "localhost" || smtpHost === "127.0.0.1" || smtpHost === "::1" || smtpHost === "mailpit" || smtpHost.startsWith("mailpit.")) {
-    errors.push(`SMTP_HOST "${e.SMTP_HOST ?? ""}" is a development mail sink. Configure a real SMTP relay.`);
+  if (e.MAIL_TRANSPORT === "ses") {
+    if (!(e.SES_REGION ?? "").trim()) errors.push("MAIL_TRANSPORT is ses but SES_REGION is empty. Set the region where your sending domain is verified.");
+    if (e.SES_ENDPOINT) errors.push("SES_ENDPOINT is set. It is for local testing against an SES stub; unset it in production.");
+  } else {
+    const smtpHost = (e.SMTP_HOST ?? "").trim().toLowerCase();
+    if (!smtpHost || smtpHost === "localhost" || smtpHost === "127.0.0.1" || smtpHost === "::1" || smtpHost === "mailpit" || smtpHost.startsWith("mailpit.")) {
+      errors.push(`SMTP_HOST "${e.SMTP_HOST ?? ""}" is a development mail sink. Configure a real SMTP relay.`);
+    }
   }
   const from = (e.MAIL_FROM ?? "").trim().toLowerCase().replace(/>$/, "");
   if (!from || from.endsWith(".local")) errors.push(`MAIL_FROM "${e.MAIL_FROM ?? ""}" must use a real domain you control (not .local).`);

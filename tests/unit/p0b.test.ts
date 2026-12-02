@@ -59,6 +59,13 @@ describe("production boot guard", () => {
     expect(productionGuardErrors({ ...good, MAIL_FROM: "Xeal <no-reply@xeal.local>" }).join()).toMatch(/MAIL_FROM/);
     expect(productionGuardErrors({ ...good, APP_URL: "http://sign.example.com" }).join()).toMatch(/APP_URL/);
   });
+  it("accepts the SES API instead of an SMTP host, and requires its region", () => {
+    const ses = { ...good, SMTP_HOST: "", MAIL_TRANSPORT: "ses", SES_REGION: "ap-south-1" };
+    expect(productionGuardErrors(ses)).toEqual([]);
+    expect(productionGuardErrors({ ...ses, SES_REGION: "" }).join()).toMatch(/SES_REGION/);
+    expect(productionGuardErrors({ ...ses, SES_ENDPOINT: "http://localhost:4566" }).join()).toMatch(/SES_ENDPOINT/);
+    expect(productionGuardErrors({ ...good, SMTP_HOST: "" }).join()).toMatch(/SMTP_HOST/);
+  });
   it("refuses local or unset storage", () => {
     expect(productionGuardErrors({ ...good, STORAGE_DRIVER: "local" }).join()).toMatch(/STORAGE_DRIVER/);
     expect(productionGuardErrors({ ...good, STORAGE_DRIVER: undefined }).join()).toMatch(/STORAGE_DRIVER/);

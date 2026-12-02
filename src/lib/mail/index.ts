@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "@/lib/env";
@@ -30,10 +31,24 @@ export interface SmtpStatus {
   error?: string;
 }
 
-/** Pooled SMTP transport with explicit timeouts so a hung server cannot wedge the worker. */
+/**
+ * The mail transport: Amazon SES's HTTPS API when MAIL_TRANSPORT=ses, otherwise pooled SMTP with explicit timeouts
+ * so a hung server cannot wedge the worker.
+ */
 export function transport(): Transporter {
   if (g.__xealSmtp) return g.__xealSmtp;
   const e = env();
+  if (e.MAIL_TRANSPORT === "ses") {
+    const sesClient = new SESv2Client({
+      region: e.SES_REGION || undefined,
+      endpoint: e.SES_ENDPOINT || undefined,
+      credentials:
+        e.SES_ACCESS_KEY_ID && e.SES_SECRET_ACCESS_KEY ? { accessKeyId: e.SES_ACCESS_KEY_ID, secretAccessKey: e.SES_SECRET_ACCESS_KEY } : undefined,
+      requestHandler: { connectionTimeout: 10_000, requestTimeout: 30_000 },
+    });
+    g.__xealSmtp = nodemailer.createTransport({ SES: { sesClient, SendEmailCommand } });
+    return g.__xealSmtp;
+  }
   g.__xealSmtp = nodemailer.createTransport({
     host: e.SMTP_HOST,
     port: e.SMTP_PORT,
@@ -75,7 +90,8 @@ export function sanitizeSmtpError(err: unknown): string {
   if (e?.responseCode) parts.push(String(e.responseCode));
   if (e?.code) parts.push(e.code);
   const msg = (e?.response ?? e?.message ?? "Unknown error").replace(/[\r\n]+/g, " ");
-  parts.push(msg.replace(/(pass(word)?|auth)[^ ]*\s*\S+/gi, "$1 [redacted]").slice(0, 200));
+  // Whole words only, so ordinary text such as SES's "not authorized" stays readable.
+  parts.push(msg.replace(/\b(pass(word)?|auth)\b[^ ]*\s*\S+/gi, "$1 [redacted]").slice(0, 200));
   return parts.join(" · ");
 }
 
@@ -110,7 +126,10 @@ export async function sendMail(msg: MailMessage): Promise<{ messageId: string; a
     text: msg.text,
     attachments,
   });
-  const accepted = (info.accepted ?? []).map(String);
+  // SMTP reports accepted recipients. SES accepts the whole message or throws, and reports none, so a successful
+  // SES send means every recipient was accepted.
+  const recipients = Array.isArray(msg.to) ? msg.to : [msg.to];
+  const accepted = (info.accepted ?? (env().MAIL_TRANSPORT === "ses" ? recipients : [])).map(String);
   if (accepted.length === 0) throw Object.assign(new Error(`SMTP server rejected all recipients: ${String(info.response ?? "")}`), { code: "EREJECTED" });
   return { messageId: info.messageId, accepted };
 }
