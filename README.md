@@ -138,9 +138,9 @@ docker compose -f docker-compose.prod.yml --env-file prod.env up -d --build
 ```
 
 The stack is Caddy (automatic HTTPS for `XEAL_DOMAIN`), `app` (web, `WORKER_MODE=off`), `worker` (all jobs),
-Postgres and an S3-compatible object store. Postgres and the object store have no published ports. There is no
-Mailpit, no demo seed and no development certificate. Compose refuses to start when a required variable is
-missing.
+and Postgres, with documents in a private S3 bucket (AWS S3 through the instance's IAM role, or any S3-compatible
+store with keys). Postgres has no published port. There is no Mailpit, no demo seed and no development
+certificate. Compose refuses to start when a required variable is missing.
 
 ### Boot guard
 
@@ -150,6 +150,7 @@ With `NODE_ENV=production`, the web server and the worker **refuse to start** wh
 - `SMTP_HOST` is `localhost` or `mailpit`.
 - `MAIL_FROM` ends in `.local`.
 - `APP_URL` is not `https://`.
+- `STORAGE_DRIVER` is not `s3` (local disk inside a container is lost on redeploy).
 - Any of `ALLOW_DEV_CERT`, `SEED_DEMO`, `E2E_RELAXED_RATE_LIMITS` or `WEBHOOK_ALLOW_PRIVATE` is set.
 
 The log lists every reason.
@@ -161,8 +162,7 @@ Browsers need the PDFs (editor, signer page, previews), downloads, signer attach
 - **`proxy` (default, both drivers).** The app hands out an HMAC-signed, expiring `/api/files?…` URL on its own
   origin (`SIGNED_URL_TTL_SECONDS`, longer for open editor pages) and streams the object from storage. It
   supports `Range` requests (206/416) and HEAD, sets the stored content type, and sends `Cache-Control: no-store`.
-  The object store can stay on an internal network (`http://objectstore:9000` in `docker-compose.prod.yml`), and
-  the CSP allows no storage origin at all.
+  The bucket stays private (no public access, no CORS rule needed), and the CSP allows no storage origin at all.
 - **`presign` (opt-in, `STORAGE_DRIVER=s3` only).** Browsers fetch presigned GETs straight from the bucket, which
   takes bandwidth off the app. Set `S3_PUBLIC_ENDPOINT` to the bucket endpoint as browsers reach it, for example
   `https://files.example.com` or `https://s3.eu-west-1.amazonaws.com`; the app refuses to start without it. The

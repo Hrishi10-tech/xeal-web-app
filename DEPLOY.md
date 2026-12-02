@@ -1,8 +1,9 @@
 # Deploying Xeal on a fresh Ubuntu server
 
 This runbook takes a new Ubuntu 24.04 LTS server to a running Xeal at `https://sign.example.com`, using
-`docker-compose.prod.yml`: Caddy for TLS, the app (web), a separate worker, Postgres and MinIO. Replace
-`sign.example.com`, `example.com` and the e-mail addresses with your own throughout.
+`docker-compose.prod.yml`: Caddy for TLS, the app (web), a separate worker and Postgres, with documents stored in
+a private AWS S3 bucket. The commands assume an AWS EC2 instance; elsewhere, use any S3-compatible store with
+static keys. Replace `sign.example.com`, `example.com` and the e-mail addresses with your own throughout.
 
 What has and has not been exercised is listed in STATUS.md ("Deploy readiness"). The compose files validate
 (`docker compose config`), and the app passed the full E2E suite in a production-like run (production build,
@@ -25,6 +26,47 @@ Create an `A` record (and an `AAAA` record if the server has IPv6) for the hostn
 
 **Check:** `dig +short sign.example.com` returns the server's address. Caddy cannot obtain a certificate until
 this resolves from the public internet.
+
+## 1a. S3 buckets and the instance role (AWS)
+
+Create two **private** buckets in the server's region: one for documents, one for database backups. Bucket names
+are global, so add your account ID.
+
+```bash
+REGION=ap-south-1; ACCT=$(aws sts get-caller-identity --query Account --output text)
+for B in "xeal-docs-$ACCT" "xeal-backups-$ACCT"; do
+  aws s3api create-bucket --bucket "$B" --region "$REGION" --create-bucket-configuration LocationConstraint="$REGION"
+  aws s3api put-public-access-block --bucket "$B" --public-access-block-configuration \
+    BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+  aws s3api put-bucket-versioning --bucket "$B" --versioning-configuration Status=Enabled
+done
+```
+
+(In `us-east-1`, leave out `--create-bucket-configuration`.) Add a lifecycle rule on the backups bucket to expire
+old dumps, for example after 35 days.
+
+Create an IAM role for EC2 with this policy and attach it to the instance. Xeal only reads and writes objects
+(HeadBucket, HeadObject, GetObject, PutObject), so it gets no delete permission: stored documents cannot be
+removed or overwritten through the app.
+
+```json
+{ "Version": "2012-10-17", "Statement": [
+  { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::xeal-docs-<account>" },
+  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": "arn:aws:s3:::xeal-docs-<account>/*" },
+  { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::xeal-backups-<account>/*" }
+]}
+```
+
+Containers reach the role through the instance metadata service, which needs one extra network hop. **Without
+this, every upload fails:**
+
+```bash
+aws ec2 modify-instance-metadata-options --instance-id <i-…> --http-endpoint enabled --http-tokens required \
+  --http-put-response-hop-limit 2
+```
+
+**Check:** `aws ec2 describe-instances --instance-ids <i-…> --query 'Reservations[0].Instances[0].MetadataOptions'`
+shows `"HttpPutResponseHopLimit": 2`.
 
 ## 2. Prepare the server
 
@@ -51,7 +93,10 @@ timedatectl status | grep -E "synchronized|NTP"
 
 **Check:** `docker compose version` prints v2 or later, and `timedatectl` shows `System clock synchronized: yes`.
 
-Only Caddy publishes ports (80 and 443). Postgres and MinIO are reachable only on the compose network.
+Install the AWS CLI for the backup script (step 10): `sudo snap install aws-cli --classic`. On EC2 it uses the
+instance role, so it needs no keys. **Check:** `aws sts get-caller-identity` names the role from step 1a.
+
+Only Caddy publishes ports (80 and 443). Postgres is reachable only on the compose network.
 
 ## 3. Get the code
 
@@ -108,17 +153,20 @@ with a default secret, a development mail sink, a `.local` sender, a non-https U
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Your relay, e.g. `email-smtp.eu-west-1.amazonaws.com` / `587` / `false` (`465` with `true` for implicit TLS). |
 | `SMTP_USER` / `SMTP_PASS` | Relay credentials. |
 | `MAIL_FROM` | `Xeal <sign@example.com>`, on a domain you authenticate in step 6. |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | `openssl rand -hex 12` / `openssl rand -hex 24`. These become MinIO's root credentials. Keep them hex: the backup commands put them in a URL. |
+| `S3_BUCKET` / `S3_REGION` | The documents bucket and its region from step 1a, e.g. `xeal-docs-123456789012` / `ap-south-1`. |
+| `S3_ENDPOINT` / `S3_FORCE_PATH_STYLE` | Leave the endpoint empty and path style `false` for AWS S3. For R2 or another S3-compatible store, set its endpoint (usually with path style `true`). |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | **Leave both empty on EC2:** the app uses the instance role from step 1a. Set them only for a static IAM user or a non-AWS store. |
 | `SIGNING_P12_BASE64` / `SIGNING_P12_PASSPHRASE` | The contents of `xeal-seal.p12.b64` / its passphrase. |
 | `TSA_URL` | Optional RFC 3161 timestamp URL (your CA's, or e.g. `http://timestamp.digicert.com`). |
 | `SIGNUP_MODE` | Leave `invite`. Use `domains` with `SIGNUP_ALLOWED_DOMAINS=example.com` to let colleagues self-register. |
 | `ADMIN_BOOTSTRAP_EMAIL` | The first administrator's address, e.g. `it@example.com` (step 8). |
-| `STORAGE_URL_MODE` | Leave unset (`proxy`): browsers fetch files through the app, and MinIO is never exposed. |
+| `STORAGE_URL_MODE` | Leave unset (`proxy`): browsers fetch files through the app, and the bucket stays private. |
 | `MAIL_MAX_ATTACHMENT_MB` | `8`. Larger sealed PDFs are emailed as a download link. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional. The redirect URI is `https://sign.example.com/api/auth/callback/google`. |
 
-To use AWS S3 or Cloudflare R2 instead of the bundled MinIO, set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` and
-`S3_FORCE_PATH_STYLE=false`, and remove the `objectstore` service and its `depends_on` entries.
+The stack no longer bundles an object store: the MinIO community image it used can no longer be pulled, and
+storage on the same disk as everything else is a single point of failure. The app refuses to start in production
+unless `STORAGE_DRIVER` is `s3`, which `docker-compose.prod.yml` sets.
 
 ## 6. SPF, DKIM and DMARC
 
@@ -197,9 +245,11 @@ end: upload, sign on a phone, and open the sealed PDF from the completion email.
 
 ## 10. Backups
 
-Back up the database first, then the object store. Every stored file is written *before* the database row that
-references it, and files are never modified, so this order guarantees every file the dump refers to is in the
-copy. Back up `prod.env` and `xeal-seal.p12` once, offline (a password manager or vault): without
+Documents are protected by S3 itself: the bucket keeps several copies, versioning keeps every version, and the
+app's role cannot delete objects. For disaster recovery across regions, add S3 Cross-Region Replication to the
+documents bucket. The database is backed up nightly with `pg_dump`, uploaded to the backups bucket. Every stored
+file is written *before* the database row that references it, so every file a dump refers to is already in S3.
+Back up `prod.env` and `xeal-seal.p12` once, offline (a password manager or vault): without
 `BETTER_AUTH_SECRET`, users' 2FA stops working.
 
 ```bash
@@ -211,16 +261,15 @@ ENVF=/opt/xeal/prod.env
 # Read single values: prod.env is a compose env file, not a shell script (MAIL_FROM contains "<").
 envval() { sed -n "s/^$1=//p" "$ENVF" | tail -1; }
 PGUSER=$(envval POSTGRES_USER); PGDB=$(envval POSTGRES_DB); PGDB=${PGDB:-xeal}
-S3KEY=$(envval S3_ACCESS_KEY_ID); S3SECRET=$(envval S3_SECRET_ACCESS_KEY); BUCKET=$(envval S3_BUCKET); BUCKET=${BUCKET:-xeal}
+BACKUP_BUCKET=xeal-backups-<account>      # the backups bucket from step 1a
 TS=$(date -u +%Y%m%dT%H%M%SZ); DEST=/var/backups/xeal/$TS; mkdir -p "$DEST"
 C="docker compose -f /opt/xeal/docker-compose.prod.yml --env-file $ENVF"
 # 1. Postgres (custom format; includes the audit trail, the delivery log and the job queue)
 $C exec -T postgres pg_dump -U "$PGUSER" -Fc "$PGDB" > "$DEST/xeal.dump"
-# 2. Object store, mirrored as plain files with the MinIO client on the compose network
-docker run --rm --network xeal-prod_default -v "$DEST:/backup" \
-  -e MC_HOST_src="http://$S3KEY:$S3SECRET@objectstore:9000" \
-  minio/mc mirror --quiet "src/$BUCKET" /backup/objects
 sha256sum "$DEST/xeal.dump" > "$DEST/SHA256SUMS"
+# 2. Off the server: upload to the backups bucket (instance role; versioned, expired by its lifecycle rule)
+aws s3 cp --only-show-errors "$DEST/xeal.dump" "s3://$BACKUP_BUCKET/db/$TS/xeal.dump"
+aws s3 cp --only-show-errors "$DEST/SHA256SUMS" "s3://$BACKUP_BUCKET/db/$TS/SHA256SUMS"
 find /var/backups/xeal -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} +   # keep 14 days locally
 EOF
 sudo chmod 700 /usr/local/sbin/xeal-backup
@@ -228,34 +277,30 @@ sudo /usr/local/sbin/xeal-backup && sudo ls -la /var/backups/xeal/
 ( sudo crontab -l 2>/dev/null; echo "23 2 * * * /usr/local/sbin/xeal-backup >> /var/log/xeal-backup.log 2>&1" ) | sudo crontab -
 ```
 
-Copy `/var/backups/xeal` off the server every day (for example `rclone sync` or `restic` to another provider).
-A backup on the same disk is not a backup.
+The local copy is for quick restores. The copy in the backups bucket is the real backup: a backup on the same disk
+is not a backup.
 
 **Check:** `sudo pg_restore --list /var/backups/xeal/<ts>/xeal.dump | head` lists tables (install
-`postgresql-client` for `pg_restore` on the host), and `sudo ls /var/backups/xeal/<ts>/objects` shows
-`originals/` and `sealed/`.
+`postgresql-client` for `pg_restore` on the host), and `aws s3 ls s3://xeal-backups-<account>/db/` lists the
+night's folder.
 
 ## 11. Restore
 
 Restore into a stopped stack. Use the same `prod.env` that the backup came from: same `BETTER_AUTH_SECRET` and
-same bucket name.
+same documents bucket. Documents need no restore: they stay in S3, and the restored database points at them.
 
 ```bash
 cd /opt/xeal
 B=/var/backups/xeal/<timestamp>
+# Not on this server any more? Fetch it: aws s3 cp --recursive s3://xeal-backups-<account>/db/<timestamp>/ "$B"
 envval() { sed -n "s/^$1=//p" /opt/xeal/prod.env | tail -1; }   # prod.env is not a shell script; never source it
 PGUSER=$(envval POSTGRES_USER); PGDB=$(envval POSTGRES_DB); PGDB=${PGDB:-xeal}
-S3KEY=$(envval S3_ACCESS_KEY_ID); S3SECRET=$(envval S3_SECRET_ACCESS_KEY); BUCKET=$(envval S3_BUCKET); BUCKET=${BUCKET:-xeal}
 sudo sha256sum -c "$B/SHA256SUMS" --ignore-missing    # the dump is intact
 xc stop app worker
 # Database: recreate empty, then restore. Data is loaded before the append-only audit triggers are recreated.
 xc exec -T postgres dropdb -U "$PGUSER" --if-exists "$PGDB"
 xc exec -T postgres createdb -U "$PGUSER" "$PGDB"
 sudo cat "$B/xeal.dump" | xc exec -T postgres pg_restore -U "$PGUSER" --no-owner -d "$PGDB"
-# Objects
-sudo docker run --rm --network xeal-prod_default -v "$B:/backup:ro" --entrypoint sh \
-  -e MC_HOST_dst="http://$S3KEY:$S3SECRET@objectstore:9000" \
-  minio/mc -c "mc mb --ignore-existing dst/$BUCKET && mc mirror --overwrite /backup/objects dst/$BUCKET"
 xc start app worker
 curl -fsS https://sign.example.com/api/health | jq .ok
 ```
@@ -311,6 +356,6 @@ server", because their records were rolled back. Prefer fixing forward when a re
 | Status | `xc ps` and `curl -fsS https://sign.example.com/api/health \| jq` |
 | Logs | `xc logs --since 1h app worker` |
 | Restart | `xc restart app worker` |
-| Disk used by documents | `docker system df -v \| grep objectdata` |
+| Storage used by documents | `aws s3 ls s3://xeal-docs-<account> --recursive --summarize \| tail -2` |
 | Rotate the seal certificate | Put the new P12 in `SIGNING_P12_BASE64` / `SIGNING_P12_PASSPHRASE`, add the *old* certificate's fingerprint (step 4) to `SEAL_TRUSTED_FINGERPRINTS`, then `xc up -d`. Envelopes keep the fingerprint they were sealed with. |
 | OS updates | `sudo apt-get update && sudo apt-get -y upgrade`, then reboot. Containers restart on their own (`restart: unless-stopped`). |

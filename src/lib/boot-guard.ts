@@ -30,6 +30,10 @@ export function productionGuardErrors(e: Record<string, string | undefined>): st
   if (!from || from.endsWith(".local")) errors.push(`MAIL_FROM "${e.MAIL_FROM ?? ""}" must use a real domain you control (not .local).`);
   const appUrl = e.APP_URL ?? "";
   if (!/^https:\/\//i.test(appUrl)) errors.push(`APP_URL "${appUrl}" must be an https:// URL in production.`);
+  // Unset STORAGE_DRIVER defaults to "local": files would land inside the container and vanish on redeploy.
+  if (e.STORAGE_DRIVER !== "s3") {
+    errors.push(`STORAGE_DRIVER "${e.STORAGE_DRIVER ?? ""}" must be "s3" in production (local disk is lost on redeploy).`);
+  }
   for (const k of DEV_SWITCHES) if (truthy(e[k])) errors.push(`${k} is set. It is for development only; unset it in production.`);
   return errors;
 }

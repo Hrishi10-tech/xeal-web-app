@@ -10,7 +10,9 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 COPY scripts ./scripts
-RUN npm ci --ignore-scripts && npx prisma generate && node scripts/copy-pdf-worker.mjs
+RUN npm ci --ignore-scripts \
+  && DATABASE_URL=postgresql://build:build@localhost:5432/build npx prisma generate \
+  && node scripts/copy-pdf-worker.mjs
 
 FROM node:${NODE_VERSION} AS build
 WORKDIR /app

@@ -40,6 +40,7 @@ describe("production boot guard", () => {
     SMTP_HOST: "email-smtp.eu-west-1.amazonaws.com",
     MAIL_FROM: "Xeal <no-reply@xeal.example.com>",
     APP_URL: "https://sign.example.com",
+    STORAGE_DRIVER: "s3",
   };
   it("accepts a sane production config", () => {
     expect(productionGuardErrors(good)).toEqual([]);
@@ -57,6 +58,10 @@ describe("production boot guard", () => {
     expect(productionGuardErrors({ ...good, SMTP_HOST: "mailpit" }).join()).toMatch(/SMTP_HOST/);
     expect(productionGuardErrors({ ...good, MAIL_FROM: "Xeal <no-reply@xeal.local>" }).join()).toMatch(/MAIL_FROM/);
     expect(productionGuardErrors({ ...good, APP_URL: "http://sign.example.com" }).join()).toMatch(/APP_URL/);
+  });
+  it("refuses local or unset storage", () => {
+    expect(productionGuardErrors({ ...good, STORAGE_DRIVER: "local" }).join()).toMatch(/STORAGE_DRIVER/);
+    expect(productionGuardErrors({ ...good, STORAGE_DRIVER: undefined }).join()).toMatch(/STORAGE_DRIVER/);
   });
   it("refuses every development switch", () => {
     for (const k of ["ALLOW_DEV_CERT", "SEED_DEMO", "E2E_RELAXED_RATE_LIMITS", "WEBHOOK_ALLOW_PRIVATE"]) {
