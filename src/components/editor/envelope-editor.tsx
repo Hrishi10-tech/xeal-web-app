@@ -652,10 +652,16 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
                       variant="ghost"
                       size="sm"
                       onClick={() =>
-                        setRecipients((p) => [
-                          ...p,
-                          { key: newKey("r"), name: initial.me.name, email: initial.me.email, role: "SIGNER", routingOrder: Math.max(0, ...p.map((x) => x.routingOrder)) + 1 },
-                        ])
+                        setRecipients((p) => {
+                          // Fill an untouched blank row (a new document starts with one) instead of leaving it
+                          // behind, where it would block saving with "Every recipient needs a name…".
+                          const blank = p.find((x) => !x.name.trim() && !x.email.trim());
+                          if (blank) return p.map((x) => (x.key === blank.key ? { ...x, name: initial.me.name, email: initial.me.email } : x));
+                          return [
+                            ...p,
+                            { key: newKey("r"), name: initial.me.name, email: initial.me.email, role: "SIGNER", routingOrder: Math.max(0, ...p.map((x) => x.routingOrder)) + 1 },
+                          ];
+                        })
                       }
                     >
                       Add me

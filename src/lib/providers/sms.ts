@@ -39,7 +39,9 @@ export class DisabledSmsProvider implements SmsProvider {
 let instance: SmsProvider | null = null;
 export function smsProvider(): SmsProvider {
   if (instance) return instance;
-  const name = process.env.SMS_PROVIDER ?? "mock";
+  // The mock only logs codes, so it is never a production default: there, SMS stays off until a real
+  // provider is registered. Signers then see only the email code.
+  const name = process.env.SMS_PROVIDER || (process.env.NODE_ENV === "production" ? "none" : "mock");
   instance = name === "mock" ? new MockSmsProvider() : new DisabledSmsProvider();
   return instance;
 }
