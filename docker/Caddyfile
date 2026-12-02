@@ -1,0 +1,17 @@
+# Caddy terminates TLS (automatic HTTPS via Let's Encrypt / ZeroSSL) and proxies to the app.
+# It sets X-Forwarded-For to the client address it saw, so the app runs with TRUSTED_PROXY_HOPS=1.
+{
+	email {$ACME_EMAIL}
+}
+
+{$XEAL_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 40MB
+	}
+	reverse_proxy app:3000
+	log {
+		output stdout
+		format json
+	}
+}

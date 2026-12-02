@@ -1,0 +1,127 @@
+# Production stack: Caddy (automatic TLS) → app (web) + worker (jobs), Postgres, S3-compatible storage.
+#   cp prod.env.example prod.env   # fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file prod.env up -d --build
+# No Mailpit, no demo seed, no development certificate, and Postgres / object storage are not published.
+# Variables marked :? are required; compose refuses to start without them. The app's boot guard refuses
+# known default secrets, dev mail sinks, .local senders, http APP_URL and development switches.
+
+name: xeal-prod
+
+x-app-env: &app-env
+  NODE_ENV: production
+  APP_URL: https://${XEAL_DOMAIN:?set XEAL_DOMAIN}
+  BETTER_AUTH_URL: https://${XEAL_DOMAIN:?set XEAL_DOMAIN}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (openssl rand -base64 32)}
+  DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-xeal}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:?set SMTP_PORT}
+  SMTP_SECURE: ${SMTP_SECURE:?set SMTP_SECURE}
+  SMTP_USER: ${SMTP_USER:?set SMTP_USER}
+  SMTP_PASS: ${SMTP_PASS:?set SMTP_PASS}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+  STORAGE_DRIVER: s3
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://objectstore:9000}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-xeal}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  # proxy: browsers fetch files through the app (/api/files), so the object store stays internal.
+  STORAGE_URL_MODE: ${STORAGE_URL_MODE:-proxy}
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+  SIGNING_P12_BASE64: ${SIGNING_P12_BASE64:?set SIGNING_P12_BASE64 (see README "Swap in a real signing certificate")}
+  SIGNING_P12_PASSPHRASE: ${SIGNING_P12_PASSPHRASE:?set SIGNING_P12_PASSPHRASE}
+  SIGNING_P12_PATH: ""
+  TSA_URL: ${TSA_URL:-}
+  SEAL_TRUSTED_FINGERPRINTS: ${SEAL_TRUSTED_FINGERPRINTS:-}
+  # Who may create an account: invite (default in production), domains, or open
+  SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+  SIGNUP_ALLOWED_DOMAINS: ${SIGNUP_ALLOWED_DOMAINS:-}
+  ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+  # Exactly one trusted proxy (Caddy) sits in front of the app.
+  TRUSTED_PROXY_HOPS: "1"
+  MAIL_MAX_ATTACHMENT_MB: ${MAIL_MAX_ATTACHMENT_MB:-8}
+
+services:
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      XEAL_DOMAIN: ${XEAL_DOMAIN:?set XEAL_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  app:
+    build: .
+    restart: unless-stopped
+    command: ["web"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+    environment:
+      <<: *app-env
+      # Jobs run in the separate worker service.
+      WORKER_MODE: "off"
+    expose: ["3000"]
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["worker"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+    environment:
+      <<: *app-env
+    # The worker serves no HTTP. Its liveness is reported by the app's /api/health (worker heartbeat).
+    healthcheck:
+      disable: true
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-xeal}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    # No published ports: reachable only on the compose network.
+
+  objectstore:
+    # Any S3-compatible store works. To use AWS S3 or R2, remove this service and set S3_ENDPOINT etc.
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+    volumes:
+      - objectdata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    # No published ports: reachable only on the compose network.
+
+volumes:
+  pgdata:
+  objectdata:
+  caddy_data:
+  caddy_config:
