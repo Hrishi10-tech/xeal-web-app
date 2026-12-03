@@ -416,7 +416,18 @@ SIGNING_P12_PASSPHRASE=<passphrase>
 TSA_URL=http://timestamp.digicert.com
 SIGNUP_MODE=invite
 ADMIN_BOOTSTRAP_EMAIL=you@yourcompany.com
+LEGAL_NAME=Your Company Pvt Ltd                  # shown on /privacy
+LEGAL_CONTACT_EMAIL=privacy@yourcompany.com      # privacy requests and grievances; a mailbox you read
+LEGAL_ADDRESS=Street, City, PIN, India
+GOOGLE_CLIENT_ID=                                # optional, see "Google sign-in" below
+GOOGLE_CLIENT_SECRET=
 ```
+
+**Google sign-in (optional).** In Google Cloud → Google Auth Platform: Branding (app name, support email, home page
+`https://<domain>`, privacy policy `https://<domain>/privacy`, authorized domain), Audience (External, then
+**Publish app**), Clients → Web application with JavaScript origin `https://<domain>` and redirect URI
+`https://<domain>/api/auth/callback/google`. Copy the client ID and secret (the secret is shown once) into the two
+variables. `APP_URL` must be the same domain. Google sign-ups follow `SIGNUP_MODE` like any other sign-up.
 
 **Check:** the deploy log shows `[xeal] Amazon SES API connection verified`, `/api/health` answers `200`, and
 Settings → Email → **Send test email** arrives with SPF, DKIM and DMARC passing. After the first signing, the

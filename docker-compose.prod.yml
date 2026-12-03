@@ -49,6 +49,10 @@ x-app-env: &app-env
   SIGNUP_MODE: ${SIGNUP_MODE:-invite}
   SIGNUP_ALLOWED_DOMAINS: ${SIGNUP_ALLOWED_DOMAINS:-}
   ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+  # Operator details on the public privacy policy (/privacy)
+  LEGAL_NAME: ${LEGAL_NAME:-}
+  LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:-}
+  LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
   # Exactly one trusted proxy (Caddy) sits in front of the app.
   TRUSTED_PROXY_HOPS: "1"
   MAIL_MAX_ATTACHMENT_MB: ${MAIL_MAX_ATTACHMENT_MB:-8}

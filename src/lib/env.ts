@@ -66,6 +66,10 @@ const schema = z.object({
   SIGNUP_MODE: z.enum(["open", "domains", "invite"]).optional(),
   SIGNUP_ALLOWED_DOMAINS: z.string().optional().default(""),
   ADMIN_BOOTSTRAP_EMAIL: z.string().optional().default(""),
+  // Shown on the public privacy policy (/privacy): who runs this server and how to reach them.
+  LEGAL_NAME: z.string().optional().default(""),
+  LEGAL_CONTACT_EMAIL: z.string().optional().default(""),
+  LEGAL_ADDRESS: z.string().optional().default(""),
 }).superRefine((e, ctx) => {
   if (e.STORAGE_URL_MODE === "presign") {
     if (e.STORAGE_DRIVER !== "s3") ctx.addIssue({ code: "custom", path: ["STORAGE_URL_MODE"], message: "presign requires STORAGE_DRIVER=s3" });

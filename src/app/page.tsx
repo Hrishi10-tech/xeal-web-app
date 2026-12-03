@@ -61,7 +61,12 @@ export default async function Home() {
           </div>
         ))}
       </section>
-      <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">Xeal · Xeal the deal.</footer>
+      <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
+        Xeal · Xeal the deal. ·{" "}
+        <Link href="/privacy" className="underline underline-offset-4 hover:text-foreground">
+          Privacy policy
+        </Link>
+      </footer>
     </main>
   );
 }
