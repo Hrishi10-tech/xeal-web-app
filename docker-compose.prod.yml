@@ -56,8 +56,10 @@ x-app-env: &app-env
   # Exactly one trusted proxy (Caddy) sits in front of the app.
   TRUSTED_PROXY_HOPS: "1"
   MAIL_MAX_ATTACHMENT_MB: ${MAIL_MAX_ATTACHMENT_MB:-8}
-  # No real SMS provider is implemented yet; "mock" would only write codes to the log. Signers use email codes.
-  SMS_PROVIDER: none
+  # One-time codes by SMS: none (default, email codes only) or msg91 (India, DLT-approved template; see DEPLOY.md).
+  SMS_PROVIDER: ${SMS_PROVIDER:-none}
+  MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+  MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
 
 services:
   caddy:

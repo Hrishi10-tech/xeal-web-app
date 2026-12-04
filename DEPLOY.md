@@ -421,7 +421,29 @@ LEGAL_CONTACT_EMAIL=privacy@yourcompany.com      # privacy requests and grievanc
 LEGAL_ADDRESS=Street, City, PIN, India
 GOOGLE_CLIENT_ID=                                # optional, see "Google sign-in" below
 GOOGLE_CLIENT_SECRET=
+SMS_PROVIDER=none                                # or msg91, see "SMS codes" below
+MSG91_AUTH_KEY=
+MSG91_TEMPLATE_ID=
 ```
+
+**SMS codes (optional, MSG91, India).** Signers whose sender added a mobile number can get their one-time code by
+text as well as by email. Indian rules (TRAI DLT) require every business SMS to use a registered sender and template,
+and approval takes days, so start early:
+
+1. Create an MSG91 account and finish its KYC.
+2. On a DLT portal (Jio, Airtel, Vodafone Idea, ...): register your company (entity), a 6-letter sender ID (header)
+   and a **Service Implicit** content template with exactly this text:
+   `{#var#} is your Xeal code to sign "{#var#}". It expires in 10 minutes. Do not share it. -Xeal`
+3. In MSG91: add the entity ID and sender ID, then create an SMS template with the same text written as
+   `##otp## is your Xeal code to sign "##title##". It expires in 10 minutes. Do not share it. -Xeal`
+   and the DLT template ID. Copy MSG91's **template ID** and your **auth key**, and add credit.
+4. Set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID`. The app refuses to start if either is missing.
+5. Test: put your own mobile number (`+91...`) on a recipient, open the signing link and press **Text me**. If MSG91
+   refuses, the signer sees "We could not text your code. Try the email code instead." and the deploy log shows
+   MSG91's reason (template mismatch, no credit, wrong key).
+
+The text Xeal sends must match the template exactly; the document title is cut to 30 characters (the DLT limit per
+variable). Do not edit the wording in `src/lib/providers/sms.ts` without registering the new text first.
 
 **Google sign-in (optional).** In Google Cloud → Google Auth Platform: Branding (app name, support email, home page
 `https://<domain>`, privacy policy `https://<domain>/privacy`, authorized domain), Audience (External, then

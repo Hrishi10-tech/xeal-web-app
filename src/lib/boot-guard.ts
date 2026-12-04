@@ -39,6 +39,13 @@ export function productionGuardErrors(e: Record<string, string | undefined>): st
   if (e.STORAGE_DRIVER !== "s3") {
     errors.push(`STORAGE_DRIVER "${e.STORAGE_DRIVER ?? ""}" must be "s3" in production (local disk is lost on redeploy).`);
   }
+  // Unset means "none" in production (SMS off, email codes only).
+  const sms = (e.SMS_PROVIDER ?? "").trim().toLowerCase();
+  if (sms === "mock") errors.push('SMS_PROVIDER is "mock", which only writes codes to the log. Use "msg91" or "none".');
+  else if (sms === "msg91") {
+    if (!(e.MSG91_AUTH_KEY ?? "").trim()) errors.push("SMS_PROVIDER is msg91 but MSG91_AUTH_KEY is empty. Copy the auth key from MSG91.");
+    if (!(e.MSG91_TEMPLATE_ID ?? "").trim()) errors.push("SMS_PROVIDER is msg91 but MSG91_TEMPLATE_ID is empty. Use the ID of the approved one-time-code template.");
+  } else if (sms && sms !== "none") errors.push(`SMS_PROVIDER "${e.SMS_PROVIDER}" is unknown. Use "msg91" or "none".`);
   for (const k of DEV_SWITCHES) if (truthy(e[k])) errors.push(`${k} is set. It is for development only; unset it in production.`);
   return errors;
 }

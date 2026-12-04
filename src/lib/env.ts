@@ -48,7 +48,10 @@ const schema = z.object({
   WORKER_MODE: z.enum(["inline", "off"]).default("inline"),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(25),
   SIGNING_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  // One-time codes by text message: msg91, mock (development) or none. See src/lib/providers/sms.ts.
   SMS_PROVIDER: z.string().default("mock"),
+  MSG91_AUTH_KEY: z.string().optional().default(""),
+  MSG91_TEMPLATE_ID: z.string().optional().default(""),
   E2E_RELAXED_RATE_LIMITS: bool,
   // Email delivery
   MAIL_MAX_ATTACHMENT_MB: z.coerce.number().positive().default(8),

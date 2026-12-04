@@ -152,7 +152,7 @@ These are unchanged from the update pass.
 - **Part 11** is **Partial**: the inactivity timeout is client-side only, there is no audit trail for auth events,
   and there is no IQ/OQ/PQ documentation.
 - **Bulk send** is synchronous inside the request.
-- **SMS OTP** is a mock provider only.
+- **SMS OTP** uses MSG91 (`SMS_PROVIDER=msg91`, DLT template) or is off (`none`, the production default). The MSG91 request is unit-tested against a stubbed API; it has not been run against the live MSG91 service.
 - **P2** (Aadhaar eSign, DSC, eStamp, IDV) is **Stubbed**: interfaces and mocks only.
 
 ## Deliverables

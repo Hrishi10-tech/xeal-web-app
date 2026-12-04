@@ -151,6 +151,7 @@ With `NODE_ENV=production`, the web server and the worker **refuse to start** wh
 - `MAIL_FROM` ends in `.local`.
 - `APP_URL` is not `https://`.
 - `STORAGE_DRIVER` is not `s3` (local disk inside a container is lost on redeploy).
+- `SMS_PROVIDER` is `mock` or unknown, or `msg91` without `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID`.
 - Any of `ALLOW_DEV_CERT`, `SEED_DEMO`, `E2E_RELAXED_RATE_LIMITS` or `WEBHOOK_ALLOW_PRIVATE` is set.
 
 The log lists every reason.

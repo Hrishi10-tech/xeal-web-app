@@ -8,7 +8,7 @@ import { recipientActor } from "@/lib/envelopes/service";
 import { sendNow, EmailSendError } from "@/lib/email/outbox";
 import { otpEmail } from "@/lib/mail/templates";
 import { brandingForOrg } from "@/lib/branding";
-import { smsProvider } from "@/lib/providers/sms";
+import { smsProvider, otpSms } from "@/lib/providers/sms";
 import { parseJson } from "@/lib/http";
 
 type Ctx = { params: Promise<{ token: string }> };
@@ -28,7 +28,14 @@ export const POST = route<Ctx>(async (req, { params: p }) => {
     data: { otpHash: hashSecret(code), otpExpiresAt: new Date(Date.now() + 10 * 60_000), otpAttempts: 0 },
   });
   if (channel === "sms") {
-    await smsProvider().send({ to: c.recipient.phone!, body: `Your Xeal code for "${c.envelope.title.slice(0, 40)}" is ${code}. It expires in 10 minutes.` });
+    try {
+      await smsProvider().send({ to: c.recipient.phone!, ...otpSms(code, c.envelope.title) });
+    } catch (err) {
+      // Burn the unsent code so it cannot be guessed against, and point the signer to the email code.
+      await prisma.recipient.update({ where: { id: c.recipient.id }, data: { otpHash: null, otpExpiresAt: null } });
+      console.error(`[xeal] SMS code to ${c.recipient.phone!.replace(/\d(?=\d{4})/g, "•")} failed: ${(err as Error).message}`);
+      throw new HttpError(503, "We could not text your code. Try the email code instead.", "sms_unavailable");
+    }
     await appendAudit(c.envelope.id, "recipient.otp_sent", recipientActor(c.recipient), requestContext(req), { channel: "sms", to: c.recipient.phone!.replace(/\d(?=\d{4})/g, "•") });
     return json({ ok: true, channel });
   }

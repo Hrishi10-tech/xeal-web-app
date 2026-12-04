@@ -70,6 +70,16 @@ describe("production boot guard", () => {
     expect(productionGuardErrors({ ...good, STORAGE_DRIVER: "local" }).join()).toMatch(/STORAGE_DRIVER/);
     expect(productionGuardErrors({ ...good, STORAGE_DRIVER: undefined }).join()).toMatch(/STORAGE_DRIVER/);
   });
+  it("SMS: none or unset is fine, mock and unknown are refused, msg91 needs its key and template", () => {
+    expect(productionGuardErrors({ ...good, SMS_PROVIDER: "none" })).toEqual([]);
+    expect(productionGuardErrors({ ...good, SMS_PROVIDER: undefined })).toEqual([]);
+    expect(productionGuardErrors({ ...good, SMS_PROVIDER: "mock" }).join()).toMatch(/SMS_PROVIDER is "mock"/);
+    expect(productionGuardErrors({ ...good, SMS_PROVIDER: "twilio" }).join()).toMatch(/unknown/);
+    const msg91 = { ...good, SMS_PROVIDER: "msg91", MSG91_AUTH_KEY: "123abc", MSG91_TEMPLATE_ID: "tpl_1" };
+    expect(productionGuardErrors(msg91)).toEqual([]);
+    expect(productionGuardErrors({ ...msg91, MSG91_AUTH_KEY: "" }).join()).toMatch(/MSG91_AUTH_KEY/);
+    expect(productionGuardErrors({ ...msg91, MSG91_TEMPLATE_ID: " " }).join()).toMatch(/MSG91_TEMPLATE_ID/);
+  });
   it("refuses every development switch", () => {
     for (const k of ["ALLOW_DEV_CERT", "SEED_DEMO", "E2E_RELAXED_RATE_LIMITS", "WEBHOOK_ALLOW_PRIVATE"]) {
       expect(productionGuardErrors({ ...good, [k]: "1" }).join()).toContain(k);
