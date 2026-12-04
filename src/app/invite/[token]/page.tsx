@@ -15,8 +15,10 @@ const MESSAGES = {
   expired: "This invitation has expired. Ask for a new one.",
 } as const;
 
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
+export default async function InvitePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ auto?: string }> }) {
   const { token } = await params;
+  // auto=1: back from "Continue with Google" on this invitation, so join without the extra click.
+  const auto = (await searchParams).auto === "1";
   const r = await resolveInvitation(token);
   const session = await getSession();
   const next = encodeURIComponent(`/invite/${token}`);
@@ -46,7 +48,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             </p>
             {session ? (
               session.user.email.toLowerCase() === r.inv.email ? (
-                <AcceptInvitationButton token={token} verified={Boolean(session.user.emailVerified)} />
+                <AcceptInvitationButton token={token} verified={Boolean(session.user.emailVerified)} auto={auto} />
               ) : (
                 <p className="mt-6 text-sm text-destructive">You are signed in as {session.user.email}. Sign out and sign in as {r.inv.email} to accept.</p>
               )

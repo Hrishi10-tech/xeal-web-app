@@ -10,6 +10,8 @@ import { Icon } from "@/components/app/icons";
 import { cn } from "@/lib/utils";
 import { prisma } from "@/lib/db";
 import { envelopeScope } from "@/lib/rbac";
+import { pendingInvitationsFor } from "@/lib/invitations";
+import { InvitationsBanner } from "@/components/app/invitations-banner";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Documents" };
@@ -36,6 +38,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     orderBy: { failedAt: "desc" },
     take: 5,
   });
+  const invitations = await pendingInvitationsFor(ctx.user);
   const total = Object.values(data.countByStatus).reduce((a, b) => a + b, 0);
   const actionCount = (data.countByStatus.SENT ?? 0) + (data.countByStatus.VIEWED ?? 0) + (data.countByStatus.PARTIALLY_SIGNED ?? 0);
   const href = (patch: Record<string, string | undefined>) => {
@@ -65,6 +68,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </Link>
         </Button>
       </div>
+
+      <InvitationsBanner invitations={invitations} verified={ctx.user.emailVerified} />
 
       {failedDeliveries.length > 0 && (
         <div className="flex items-start gap-3 rounded-card border border-destructive/50 bg-surface p-4 text-sm" role="alert" data-testid="dashboard-delivery-banner">

@@ -9,8 +9,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+/**
+ * Where Google sends the user back. From an invitation link it returns to that invitation with auto=1: Google
+ * addresses arrive confirmed, so the invitation page joins the workspace without an extra click.
+ */
+function googleCallback(next: string) {
+  return /^\/invite\/[A-Za-z0-9_-]{20,100}$/.test(next) ? `${next}?auto=1` : next;
+}
+
 function GoogleButton({ label }: { label: string }) {
   const [busy, setBusy] = useState(false);
+  const next = useNext();
   return (
     <Button
       type="button"
@@ -19,7 +28,7 @@ function GoogleButton({ label }: { label: string }) {
       disabled={busy}
       onClick={async () => {
         setBusy(true);
-        await authClient.signIn.social({ provider: "google", callbackURL: "/dashboard" });
+        await authClient.signIn.social({ provider: "google", callbackURL: googleCallback(next) });
         setBusy(false);
       }}
     >
