@@ -69,6 +69,8 @@ const schema = z.object({
   SIGNUP_MODE: z.enum(["open", "domains", "invite"]).optional(),
   SIGNUP_ALLOWED_DOMAINS: z.string().optional().default(""),
   ADMIN_BOOTSTRAP_EMAIL: z.string().optional().default(""),
+  // Comma-separated email addresses of Super Admins: they see and manage every organization.
+  SUPERADMIN_EMAILS: z.string().optional().default(""),
   // Shown on the public privacy policy (/privacy): who runs this server and how to reach them.
   LEGAL_NAME: z.string().optional().default(""),
   LEGAL_CONTACT_EMAIL: z.string().optional().default(""),

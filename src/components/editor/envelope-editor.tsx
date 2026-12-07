@@ -60,6 +60,10 @@ export interface EditorInitial {
   me: { name: string; email: string };
   /** Editing a template (roles instead of people; "Update template" instead of Send) */
   templateEdit?: { id: string; name: string } | null;
+  /** A Member in an organization that requires approval: Send becomes "Submit for approval". */
+  approval?: boolean;
+  /** The last approver sent it back with this reason. */
+  rejection?: { by: string; reason: string } | null;
 }
 
 const PLACEHOLDER_DOMAIN = "@template.xeal.invalid";
@@ -133,6 +137,8 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
   const dirty = snapshot !== savedSnapshot;
 
   const actors = recipients.filter((r) => r.role !== "CC");
+  // Signing it yourself reaches nobody else, so it never waits for approval.
+  const needsApproval = Boolean(initial.approval) && !recipients.every((r) => r.email.trim().toLowerCase() === initial.me.email.trim().toLowerCase());
   const recipientIndex = useMemo(() => new Map(recipients.map((r, i) => [r.key, i])), [recipients]);
   const selectedField = fields.find((f) => f.key === selected) ?? null;
 
@@ -376,6 +382,12 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
       window.location.assign(j.signUrl);
       return;
     }
+    if (j.submitted) {
+      toast.success(j.noApprovers ? "Submitted. This organization has no Manager or Admin yet, so a Super Admin will approve it." : "Submitted for approval. You will get an email when it is approved or sent back.");
+      router.push(`/envelopes/${initial.id}`);
+      router.refresh();
+      return;
+    }
     toast.success("Sent. Xeal the deal.");
     router.push(`/envelopes/${initial.id}`);
     router.refresh();
@@ -486,6 +498,16 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
 
   return (
     <div className="space-y-4">
+      {initial.rejection && (
+        <div className="flex items-start gap-3 rounded-card border border-warning/50 bg-surface p-4 text-sm" role="status" data-testid="rejection-banner">
+          <Icon name="alert" className="mt-0.5 size-5 shrink-0 text-warning" />
+          <div>
+            <div className="font-medium">{initial.rejection.by} sent this document back</div>
+            <p className="mt-1 whitespace-pre-line text-muted-foreground">{initial.rejection.reason}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Make the changes, then submit it again.</p>
+          </div>
+        </div>
+      )}
       {/* Top bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Envelope title" className="text-base font-semibold sm:max-w-md" maxLength={200} />
@@ -515,7 +537,7 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
           ) : (
             <Button onClick={send} disabled={busy !== null} data-testid="send-envelope">
               <Icon name="send" className="size-4" />
-              {busy === "send" ? "Sending…" : initial.selfSign ? "Continue to sign" : "Send"}
+              {busy === "send" ? "Sending…" : needsApproval ? "Submit for approval" : initial.selfSign ? "Continue to sign" : "Send"}
             </Button>
           )}
         </div>

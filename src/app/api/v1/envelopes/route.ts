@@ -3,7 +3,8 @@ import { route, json, requestContext, HttpError, badRequest, forbidden } from "@
 import { requireApiKey } from "@/lib/api-auth";
 import { can } from "@/lib/rbac";
 import { listEnvelopes, STATUS_FILTERS } from "@/lib/envelopes/views";
-import { createEnvelopeFromPdf, saveDraft, sendEnvelope } from "@/lib/envelopes/service";
+import { createEnvelopeFromPdf, saveDraft } from "@/lib/envelopes/service";
+import { sendOrSubmit } from "@/lib/envelopes/approval";
 import { readMultipartFile } from "@/lib/upload";
 import { draftSchema } from "@/lib/envelopes/schemas";
 import { apiEnvelope } from "@/lib/api-v1";
@@ -53,6 +54,6 @@ export const POST = route(async (req) => {
     if (err instanceof UploadValidationError) throw new HttpError(422, err.message, "invalid_pdf");
     throw err;
   }
-  if (data.send) await sendEnvelope(ctx, envelopeId, requestContext(req));
+  if (data.send) await sendOrSubmit(ctx, envelopeId, requestContext(req));
   return json(await apiEnvelope(envelopeId), { status: 201 });
 });

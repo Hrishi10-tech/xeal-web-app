@@ -4,7 +4,7 @@ import { requireApiKey } from "@/lib/api-auth";
 import { can } from "@/lib/rbac";
 import { requireTemplate } from "@/lib/template-access";
 import { envelopeFromTemplate } from "@/lib/templates";
-import { sendEnvelope } from "@/lib/envelopes/service";
+import { sendOrSubmit } from "@/lib/envelopes/approval";
 import { apiEnvelope } from "@/lib/api-v1";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,6 +24,6 @@ export const POST = route<Ctx>(async (req, { params: p }) => {
     }),
   );
   const env = await envelopeFromTemplate(ctx, t, body.recipients, requestContext(req), { title: body.title, source: "api" });
-  if (body.send) await sendEnvelope(ctx, env.id, requestContext(req));
+  if (body.send) await sendOrSubmit(ctx, env.id, requestContext(req));
   return json(await apiEnvelope(env.id), { status: 201 });
 });

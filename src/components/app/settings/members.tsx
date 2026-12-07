@@ -4,19 +4,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/app/icons";
+import { assignableRoles, ORG_ROLES, ROLE_DESCRIPTION, ROLE_LABEL, type OrgRoleName, type Role } from "@/lib/roles";
 
-type Role = "OWNER" | "ADMIN" | "MEMBER";
 interface Member {
   id: string;
-  role: Role;
+  role: OrgRoleName;
   user: { id: string; name: string; email: string; twoFactorEnabled: boolean | null };
 }
-
-const ROLE_HELP: Record<Role, string> = {
-  OWNER: "Everything, including ownership and compliance settings",
-  ADMIN: "All envelopes, members, branding and API",
-  MEMBER: "Own envelopes and templates",
-};
 
 async function call(url: string, method: string, body?: unknown) {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -27,9 +21,9 @@ async function call(url: string, method: string, body?: unknown) {
 
 export function Members({ members, myRole, myUserId }: { members: Member[]; myRole: Role; myUserId: string }) {
   const router = useRouter();
-  const canManage = myRole === "OWNER" || myRole === "ADMIN";
-  const grantable: Role[] = myRole === "OWNER" ? ["MEMBER", "ADMIN", "OWNER"] : ["MEMBER"];
-  const touchable = (target: Role) => myRole === "OWNER" || (myRole === "ADMIN" && target === "MEMBER");
+  const grantable = assignableRoles(myRole);
+  const canManage = grantable.length > 0;
+  const touchable = (target: OrgRoleName) => grantable.includes(target);
 
   return (
     <div className="space-y-4">
@@ -61,9 +55,9 @@ export function Members({ members, myRole, myUserId }: { members: Member[]; myRo
                   }}
                   aria-label={`Role for ${m.user.name}`}
                 >
-                  {(grantable.includes(m.role) ? grantable : [m.role, ...grantable]).map((r) => (
+                  {grantable.map((r) => (
                     <option key={r} value={r}>
-                      {r[0] + r.slice(1).toLowerCase()}
+                      {ROLE_LABEL[r]}
                     </option>
                   ))}
                 </select>
@@ -85,17 +79,20 @@ export function Members({ members, myRole, myUserId }: { members: Member[]; myRo
                 </Button>
               </div>
             ) : (
-              <span className="text-xs text-muted-foreground">{m.role[0] + m.role.slice(1).toLowerCase()}</span>
+              <span className="text-xs text-muted-foreground">{ROLE_LABEL[m.role]}</span>
             )}
           </li>
         ))}
       </ul>
       <ul className="space-y-1 text-xs text-muted-foreground">
-        {(Object.keys(ROLE_HELP) as Role[]).map((r) => (
+        {ORG_ROLES.map((r) => (
           <li key={r}>
-            <span className="text-foreground">{r[0] + r.slice(1).toLowerCase()}:</span> {ROLE_HELP[r]}
+            <span className="text-foreground">{ROLE_LABEL[r]}:</span> {ROLE_DESCRIPTION[r]}
           </li>
         ))}
+        <li>
+          <span className="text-foreground">{ROLE_LABEL.SUPER_ADMIN}:</span> every organization on this Xeal server (set by the server, not here)
+        </li>
       </ul>
     </div>
   );

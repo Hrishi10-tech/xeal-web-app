@@ -8,8 +8,8 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDialog, PromptDialog } from "@/components/app/dialogs";
 import { LocalTime } from "@/components/app/local-time";
 import { Icon } from "@/components/app/icons";
-
-type Role = "OWNER" | "ADMIN" | "MEMBER";
+import { Switch } from "@/components/ui/switch";
+import { assignableRoles, ROLE_LABEL, type OrgRoleName, type Role } from "@/lib/roles";
 
 async function call(url: string, method: string, body?: unknown) {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -18,26 +18,27 @@ async function call(url: string, method: string, body?: unknown) {
   return j;
 }
 
-export function CreateWorkspaceButton() {
+/** Super Admins only: a new, empty organization. */
+export function CreateOrganizationButton() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" className="min-h-11" onClick={() => setOpen(true)} data-testid="create-workspace">
-        <Icon name="plus" className="size-4" /> Create workspace
+      <Button variant="outline" className="min-h-11" onClick={() => setOpen(true)} data-testid="create-organization">
+        <Icon name="plus" className="size-4" /> Create organization
       </Button>
       <PromptDialog
         open={open}
         onOpenChange={setOpen}
-        title="Create a workspace"
-        description="You will be its owner. Envelopes, templates and members are separate per workspace."
-        label="Workspace name"
+        title="Create an organization"
+        description="It starts empty: invite its Admin next. Documents, templates, folders and people are separate per organization."
+        label="Organization name"
         confirmLabel="Create"
         onSubmit={async (name) => {
           try {
             await call("/api/orgs", "POST", { name });
-            toast.success(`Switched to ${name}`);
-            router.push("/dashboard");
+            toast.success(`Created ${name}. Invite its Admin next.`);
+            router.push("/settings#organization");
             router.refresh();
           } catch (e) {
             toast.error((e as Error).message);
@@ -51,7 +52,7 @@ export function CreateWorkspaceButton() {
 interface Invitation {
   id: string;
   email: string;
-  role: Role;
+  role: OrgRoleName;
   expiresAt: string;
   createdAt: string;
 }
@@ -61,10 +62,10 @@ export function Invitations({ myRole }: { myRole: Role }) {
   const [items, setItems] = useState<Invitation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("MEMBER");
+  const [role, setRole] = useState<OrgRoleName>("MEMBER");
   const [version, setVersion] = useState(0);
   const [revoking, setRevoking] = useState<Invitation | null>(null);
-  const grantable: Role[] = myRole === "OWNER" ? ["MEMBER", "ADMIN", "OWNER"] : ["MEMBER"];
+  const grantable = [...assignableRoles(myRole)].reverse();
   useEffect(() => {
     let alive = true;
     fetch("/api/org/invitations")
@@ -97,10 +98,10 @@ export function Invitations({ myRole }: { myRole: Role }) {
         }}
       >
         <Input type="email" placeholder="colleague@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required aria-label="Email to invite" data-testid="invite-email" />
-        <select className="min-h-11 rounded-lg border border-input bg-input/30 px-3 text-sm" value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role for the invitation">
+        <select className="min-h-11 rounded-lg border border-input bg-input/30 px-3 text-sm" value={role} onChange={(e) => setRole(e.target.value as OrgRoleName)} aria-label="Role for the invitation">
           {grantable.map((r) => (
             <option key={r} value={r}>
-              {r[0] + r.slice(1).toLowerCase()}
+              {ROLE_LABEL[r]}
             </option>
           ))}
         </select>
@@ -121,7 +122,7 @@ export function Invitations({ myRole }: { myRole: Role }) {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{i.email}</div>
                 <div className="text-xs text-muted-foreground">
-                  {i.role.toLowerCase()} · expires <LocalTime iso={i.expiresAt} mode="date" />
+                  {ROLE_LABEL[i.role]} · expires <LocalTime iso={i.expiresAt} mode="date" />
                 </div>
               </div>
               <div className="flex gap-1">
@@ -170,13 +171,61 @@ export function Invitations({ myRole }: { myRole: Role }) {
   );
 }
 
+/** Members' documents wait for a Manager or Admin before signers get them. */
+export function ApprovalSetting({ enabled, canEdit }: { enabled: boolean; canEdit: boolean }) {
+  const router = useRouter();
+  const [on, setOn] = useState(enabled);
+  return (
+    <label className="flex items-start justify-between gap-4 rounded-xl border border-border p-3 text-sm">
+      <span>
+        <span className="font-medium">Members&apos; documents need approval</span>
+        <span className="mt-1 block text-xs text-muted-foreground">
+          When on, a Member&apos;s document waits for a Manager or Admin to approve it before it is sent. Managers, Admins and Super Admins always send directly.
+        </span>
+      </span>
+      <Switch
+        checked={on}
+        disabled={!canEdit}
+        aria-label="Members' documents need approval"
+        data-testid="approval-required"
+        onCheckedChange={async (v) => {
+          setOn(v);
+          try {
+            await call("/api/org", "PATCH", { approvalRequired: v });
+            toast.success(v ? "Approval turned on" : "Approval turned off");
+            router.refresh();
+          } catch (e) {
+            setOn(!v);
+            toast.error((e as Error).message);
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 export function FoldersAdmin({ folders, canEdit }: { folders: { id: string; name: string; count: number }[]; canEdit: boolean }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string; count: number } | null>(null);
-  if (folders.length === 0) return <p className="text-sm text-muted-foreground">No folders yet. Create one from an envelope&apos;s Organize card.</p>;
+  const [creating, setCreating] = useState(false);
   return (
-    <>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {folders.length === 0
+            ? canEdit
+              ? "No folders yet. Create one, then move documents into it from the ⋯ menu on each row in Documents."
+              : "No folders yet. A Manager or Admin can create them."
+            : "Move documents into a folder from the ⋯ menu on each row in Documents."}
+        </p>
+        {canEdit && (
+          <Button size="sm" variant="outline" onClick={() => setCreating(true)} data-testid="new-folder">
+            <Icon name="plus" className="size-4" /> New folder
+          </Button>
+        )}
+      </div>
+      {folders.length > 0 && (
       <ul className="divide-y divide-border rounded-xl border border-border" data-testid="folders-admin">
         {folders.map((f) => (
           <li key={f.id} className="flex items-center gap-3 p-3 text-sm">
@@ -197,6 +246,24 @@ export function FoldersAdmin({ folders, canEdit }: { folders: { id: string; name
           </li>
         ))}
       </ul>
+      )}
+      <PromptDialog
+        open={creating}
+        onOpenChange={setCreating}
+        title="New folder"
+        label="Folder name"
+        confirmLabel="Create folder"
+        maxLength={60}
+        onSubmit={async (name) => {
+          try {
+            await call("/api/folders", "POST", { name });
+            toast.success(`Folder "${name.trim()}" created`);
+            router.refresh();
+          } catch (e) {
+            toast.error((e as Error).message);
+          }
+        }}
+      />
       <PromptDialog
         open={Boolean(renaming)}
         onOpenChange={(o) => !o && setRenaming(null)}
@@ -231,7 +298,7 @@ export function FoldersAdmin({ folders, canEdit }: { folders: { id: string; name
           }
         }}
       />
-    </>
+    </div>
   );
 }
 

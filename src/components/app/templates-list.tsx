@@ -30,7 +30,7 @@ export interface TemplateRow {
   csvHeader: string[];
 }
 
-export function TemplatesList({ items }: { items: TemplateRow[] }) {
+export function TemplatesList({ items, canPublicLink = true }: { items: TemplateRow[]; canPublicLink?: boolean }) {
   const router = useRouter();
   const [use, setUse] = useState<TemplateRow | null>(null);
   const [bulk, setBulk] = useState<TemplateRow | null>(null);
@@ -57,7 +57,7 @@ export function TemplatesList({ items }: { items: TemplateRow[] }) {
                 {t.pageCount} page{t.pageCount === 1 ? "" : "s"} · roles: {t.roles.map((r) => r.roleName).join(", ")}
               </div>
             </div>
-            <PublicLinkToggle t={t} onChange={() => router.refresh()} />
+            {canPublicLink && <PublicLinkToggle t={t} onChange={() => router.refresh()} />}
             <div className="mt-auto flex flex-wrap gap-2">
               <Button size="sm" className="min-h-11" onClick={() => setUse(t)} data-testid={`use-template-${t.id}`}>
                 Use
@@ -186,7 +186,7 @@ function UseDialog({ t, onClose }: { t: TemplateRow; onClose: () => void }) {
     const j = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return toast.error(j.error ?? "Could not create");
-    toast.success(send ? "Sent" : "Draft created");
+    toast.success(j.submitted ? "Submitted for approval" : send ? "Sent" : "Draft created");
     router.push(send ? `/envelopes/${j.id}` : `/envelopes/${j.id}/edit`);
   }
   return (
@@ -229,7 +229,7 @@ function BulkDialog({ t, onClose }: { t: TemplateRow; onClose: () => void }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ sent?: number; failures?: { line: number; error: string }[]; errors?: { line: number; error: string }[] } | null>(null);
+  const [result, setResult] = useState<{ sent?: number; submitted?: number; failures?: { line: number; error: string }[]; errors?: { line: number; error: string }[] } | null>(null);
   const sampleCsv = `${t.csvHeader.map((h) => `"${h}"`).join(",")}\n`;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -249,7 +249,8 @@ function BulkDialog({ t, onClose }: { t: TemplateRow; onClose: () => void }) {
         <Input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         {result && (
           <div className="rounded-xl border border-border bg-raised p-3 text-sm">
-            {result.sent !== undefined && <p className="text-primary">Sent {result.sent} envelope(s).</p>}
+            {result.sent !== undefined && result.sent > 0 && <p className="text-primary">Sent {result.sent} envelope(s).</p>}
+            {Boolean(result.submitted) && <p className="text-primary">Submitted {result.submitted} envelope(s) for approval. A Manager or Admin can approve the whole batch at once.</p>}
             {[...(result.errors ?? []), ...(result.failures ?? [])].slice(0, 10).map((e) => (
               <p key={e.line} className="text-destructive">
                 Line {e.line}: {e.error}
@@ -269,7 +270,7 @@ function BulkDialog({ t, onClose }: { t: TemplateRow; onClose: () => void }) {
               setBusy(false);
               if (!res.ok && !j.errors) return toast.error(j.error ?? "Bulk send failed");
               setResult(j);
-              if (j.sent) router.refresh();
+              if (j.sent || j.submitted) router.refresh();
             }}
           >
             {busy ? "Sending…" : "Validate and send"}

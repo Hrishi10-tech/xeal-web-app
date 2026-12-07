@@ -39,6 +39,6 @@ export async function apiEnvelope(id: string) {
 
 export async function apiRequireEnvelope(ctx: OrgContext, id: string, mode: "read" | "manage") {
   const e = await prisma.envelope.findUnique({ where: { id } });
-  if (!e || e.discardedAt || !canAccessEnvelope(ctx, e, mode)) throw notFound("Envelope not found");
+  if (!e || e.discardedAt || !(await canAccessEnvelope(ctx, e, mode))) throw notFound("Envelope not found");
   return e;
 }

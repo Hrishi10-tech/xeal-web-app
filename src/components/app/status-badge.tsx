@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils";
 
 const STYLES: Record<string, { label: string; cls: string }> = {
   DRAFT: { label: "Draft", cls: "border-border text-muted-foreground" },
+  AWAITING_APPROVAL: { label: "Awaiting approval", cls: "border-warning/50 text-warning" },
   SENT: { label: "Sent", cls: "border-border text-foreground" },
   VIEWED: { label: "Viewed", cls: "border-border text-foreground" },
   PARTIALLY_SIGNED: { label: "Partially signed", cls: "border-primary/40 text-primary/90" },

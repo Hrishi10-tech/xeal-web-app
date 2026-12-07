@@ -6,7 +6,7 @@ import { env } from "@/lib/env";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Privacy policy" };
 
-const UPDATED = "3 December 2026";
+const UPDATED = "7 December 2026";
 
 function H2({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-10 text-xl font-semibold text-foreground">{children}</h2>;
@@ -65,7 +65,7 @@ export default function PrivacyPage() {
             "If you sign in with Google: your name, email address and profile picture from your Google account. We never see your Google password.",
             "Two-factor authentication settings, if you turn them on.",
             "Your sign-in sessions: IP address, browser type and time of last activity, so you can see and end them.",
-            "The workspace you belong to and your role in it.",
+            "The organizations you belong to and your role in each.",
           ]}
         />
         <p className="mt-5 font-medium text-foreground">Documents and signing</p>
@@ -104,7 +104,8 @@ export default function PrivacyPage() {
         <List
           items={[
             "Other people on the same document: everyone involved can see the names, email addresses and status of the other recipients, and the completed document includes the certificate of completion.",
-            "The workspace your account belongs to: its owners and administrators can see documents sent from that workspace.",
+            "The organization your account belongs to: its Admins see every document sent from it, and its Managers see documents sent by its Members.",
+            "The operators of this Xeal server (Super Admins), who can open any organization's documents to run and support the service. Every such access is recorded in a log.",,
             "Service providers that run Xeal for us, under contract and only to provide the service: Amazon Web Services (document storage and email delivery), Railway (application hosting and database), MSG91 (text messages, if used) and Google (sign-in, if you choose it).",
             "Authorities, when the law requires it.",
           ]}
@@ -115,7 +116,7 @@ export default function PrivacyPage() {
         <List
           items={[
             "Account data: for as long as your account is active, and then as required by law.",
-            "Signed documents and their audit trails: for as long as the workspace that sent them keeps them, because they are evidence of a legal agreement. Audit trails cannot be edited.",
+            "Signed documents and their audit trails: for as long as the organization that sent them keeps them, because they are evidence of a legal agreement. Audit trails cannot be edited.",
             "One-time codes, expired signing links and security counters: deleted automatically once they expire, typically within a day.",
           ]}
         />

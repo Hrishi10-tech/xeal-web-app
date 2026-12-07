@@ -1,5 +1,5 @@
 /**
- * Seeds a demo workspace: owner + admin + member, and a sample NDA as a draft with fields placed.
+ * Seeds a demo organization: two Admins, a Manager and a Member, and a sample NDA as a draft with fields placed.
  * Idempotent: re-running skips users that already exist.
  *
  *   npm run db:seed
@@ -15,8 +15,9 @@ import type { OrgContext } from "@/lib/rbac";
 
 const PASSWORD = "xeal-demo-password";
 const USERS = [
-  { name: "Dana Demo", email: "demo@xeal.local", role: "OWNER" as const },
+  { name: "Dana Demo", email: "demo@xeal.local", role: "ADMIN" as const },
   { name: "Alex Admin", email: "admin@xeal.local", role: "ADMIN" as const },
+  { name: "Mona Manager", email: "manager@xeal.local", role: "MANAGER" as const },
   { name: "Max Member", email: "member@xeal.local", role: "MEMBER" as const },
 ];
 
@@ -29,17 +30,19 @@ async function ensureUser(name: string, email: string) {
 }
 
 async function main() {
-  const [owner, ...others] = await Promise.all(USERS.map((u) => ensureUser(u.name, u.email)));
-  const ownerMembership = await prisma.membership.findFirstOrThrow({ where: { userId: owner.id, role: "OWNER" }, include: { org: true } });
-  const org = await prisma.org.update({ where: { id: ownerMembership.orgId }, data: { name: "Demo Co" } });
-  for (const [i, u] of others.entries()) {
-    // Seeded teammates live in Demo Co only: drop the empty personal workspace created at sign-up.
-    const personal = await prisma.membership.findMany({ where: { userId: u.id, role: "OWNER", orgId: { not: org.id } }, include: { org: { include: { _count: { select: { envelopes: true } } } } } });
-    for (const m of personal) if (m.org._count.envelopes === 0) await prisma.org.delete({ where: { id: m.orgId } });
+  const users = [];
+  for (const u of USERS) users.push(await ensureUser(u.name, u.email));
+  const owner = users[0];
+  // Demo Co: the demo account's first organization (a fresh server gives the first account one), else a new one.
+  const first = await prisma.membership.findFirst({ where: { userId: owner.id }, orderBy: { createdAt: "asc" } });
+  const org = first
+    ? await prisma.org.update({ where: { id: first.orgId }, data: { name: "Demo Co" } })
+    : await prisma.org.create({ data: { name: "Demo Co", slug: `demo-co-${owner.id.slice(-6).toLowerCase()}`, approvalRequired: true } });
+  for (const [i, u] of users.entries()) {
     await prisma.membership.upsert({
       where: { orgId_userId: { orgId: org.id, userId: u.id } },
       update: {},
-      create: { orgId: org.id, userId: u.id, role: USERS[i + 1].role },
+      create: { orgId: org.id, userId: u.id, role: USERS[i].role },
     });
   }
 
@@ -49,7 +52,7 @@ async function main() {
       user: { id: owner.id, email: owner.email, name: owner.name, twoFactorEnabled: false, emailVerified: true },
       sessionId: "seed",
       org: { id: org.id, name: org.name, slug: org.slug, part11Enabled: false, sessionTimeoutMinutes: 30, brandSenderName: null, brandLogoKey: null },
-      role: "OWNER",
+      role: "ADMIN",
     };
     const pdf = readFileSync(path.join(process.cwd(), "assets/sample/sample-agreement.pdf"));
     const envelope = await createEnvelopeFromPdf(ctx, { buf: pdf, filename: "sample-agreement.pdf", title: "Mutual NDA with Acme" }, { ip: "127.0.0.1", userAgent: "seed" });

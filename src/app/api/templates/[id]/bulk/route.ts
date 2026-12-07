@@ -5,7 +5,7 @@ import { route, json, parseParams, idSchema, requestContext, badRequest, enforce
 import { requirePermission } from "@/lib/rbac";
 import { requireTemplate } from "@/lib/template-access";
 import { envelopeFromTemplate, parseBulkRows, templateRoles } from "@/lib/templates";
-import { sendEnvelope } from "@/lib/envelopes/service";
+import { sendOrSubmit } from "@/lib/envelopes/approval";
 import { limitedFormData } from "@/lib/upload";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,15 +33,18 @@ export const POST = route<Ctx>(async (req, { params: p }) => {
   }
   const batchId = randomUUID();
   const created: string[] = [];
+  let submitted = 0;
   const failures: { line: number; error: string }[] = [];
   for (const row of rows) {
     try {
       const env = await envelopeFromTemplate(ctx, t, row.assignments, requestContext(req), { title: row.title, source: "bulk", bulkBatchId: batchId });
-      await sendEnvelope(ctx, env.id, requestContext(req));
+      // Members' bulk sends wait for approval; the approver can approve the whole batch at once.
+      const r = await sendOrSubmit(ctx, env.id, requestContext(req));
+      if (r.submitted) submitted++;
       created.push(env.id);
     } catch (err) {
       failures.push({ line: row.line, error: (err as Error).message });
     }
   }
-  return json({ ok: failures.length === 0, batchId, sent: created.length, failures });
+  return json({ ok: failures.length === 0, batchId, sent: created.length - submitted, submitted, failures });
 });

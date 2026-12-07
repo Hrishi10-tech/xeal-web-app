@@ -1,4 +1,5 @@
 import { pageOrg } from "@/lib/page-auth";
+import { can } from "@/lib/roles";
 import { prisma } from "@/lib/db";
 import { templateRoles, bulkCsvHeader } from "@/lib/templates";
 import { appUrl } from "@/lib/env";
@@ -17,6 +18,7 @@ export default async function TemplatesPage() {
         <p className="mt-1 text-sm text-muted-foreground">Reusable documents with roles. Send one, send in bulk from a CSV, or share a public signing link.</p>
       </div>
       <TemplatesList
+        canPublicLink={can(ctx.role, "template:public_link")}
         items={items.map((t) => {
           const roles = templateRoles(t);
           return {

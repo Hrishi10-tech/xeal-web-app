@@ -102,7 +102,8 @@ whether the chain is intact.
 ### REST API (v1)
 
 Create a key in **Settings → Developers** and send it as `Authorization: Bearer xeal_…`. A key acts with its
-creator's role.
+creator's role: a Member's key that sends a document submits it for approval when the organization requires it
+(`status: "AWAITING_APPROVAL"`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |

@@ -31,7 +31,7 @@ export function WorkspaceName({ name, canEdit }: { name: string; canEdit: boolea
         }
       }}
     >
-      <Input value={v} onChange={(e) => setV(e.target.value)} disabled={!canEdit} maxLength={100} aria-label="Workspace name" />
+      <Input value={v} onChange={(e) => setV(e.target.value)} disabled={!canEdit} maxLength={100} aria-label="Organization name" />
       {canEdit && <Button type="submit">Save</Button>}
     </form>
   );

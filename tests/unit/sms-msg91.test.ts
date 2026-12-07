@@ -8,7 +8,7 @@ const reply = (status: number, body: unknown) =>
 describe("one-time-code SMS text (must match the DLT template)", () => {
   it("fills the registered wording", () => {
     const m = otpSms("482913", "Supplier Agreement");
-    expect(m.body).toBe('482913 is your Xeal code to sign "Supplier Agreement". It expires in 10 minutes. Do not share it. -Xeal');
+    expect(m.body).toBe('482913 is your OTP to sign "Supplier Agreement". It expires in 10 minutes. Do not share it. -Xelements Health');
     expect(m.vars).toEqual({ otp: "482913", title: "Supplier Agreement" });
   });
   it("cuts the title to the 30-character DLT variable limit, plain ASCII, single-line", () => {

@@ -161,6 +161,7 @@ with a default secret, a development mail sink, a `.local` sender, a non-https U
 | `TSA_URL` | Optional RFC 3161 timestamp URL (your CA's, or e.g. `http://timestamp.digicert.com`). |
 | `SIGNUP_MODE` | Leave `invite`. Use `domains` with `SIGNUP_ALLOWED_DOMAINS=example.com` to let colleagues self-register. |
 | `ADMIN_BOOTSTRAP_EMAIL` | The first administrator's address, e.g. `it@example.com` (step 8). |
+| `SUPERADMIN_EMAILS` | Comma-separated addresses of Super Admins, who see and manage every organization (see "Roles and approval"). Usually your own address. |
 | `STORAGE_URL_MODE` | Leave unset (`proxy`): browsers fetch files through the app, and the bucket stays private. |
 | `MAIL_MAX_ATTACHMENT_MB` | `8`. Larger sealed PDFs are emailed as a download link. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional. The redirect URI is `https://sign.example.com/api/auth/callback/google`. |
@@ -216,8 +217,32 @@ With `SIGNUP_MODE=invite`, only invited addresses can create accounts. The one e
    `ADMIN_BOOTSTRAP_EMAIL` address. Any other address is refused.
 2. Confirm the address from the email Xeal sends. Until it is confirmed you cannot send documents or invite.
 3. Settings → Account → **Two-factor authentication**: turn it on and save the backup codes.
-4. Settings → Workspace: rename the workspace. Under **Invitations**, invite colleagues as Admin or Member.
-   Invitations last 7 days and can be resent or revoked.
+4. Settings → Organization: rename the organization. Under **Invitations**, invite colleagues as Admin, Manager
+   or Member. Invitations last 7 days and can be resent or revoked.
+
+The first account gets the first organization, as its Admin. Later sign-ups get no organization of their own: they
+join by invitation. Put your own address in `SUPERADMIN_EMAILS` to create more organizations (see below).
+
+## Roles and approval
+
+| Role | Where | Can |
+| --- | --- | --- |
+| Super Admin | Every organization | Everything an Admin can, in any organization; create organizations; turn off Part 11. Set by `SUPERADMIN_EMAILS` (the address must be confirmed), never from inside the app. Opening an organization they do not belong to, reading its documents and changing its people is logged in the console. |
+| Admin | Their organizations | People, settings, API keys, webhooks, every document; approves Members' documents. An organization always keeps one Admin (only a Super Admin can remove the last). |
+| Manager | Their organizations | Every Member's document (not Admins' or other Managers'); approves or sends them back; folders and public template links. No people or settings. |
+| Member | Their organizations | Their own documents. When the organization requires approval, Send becomes **Submit for approval**. |
+
+**Approval** (Settings → Organization → Approval, on by default for new organizations): a Member's document waits as
+*Awaiting approval*, and the organization's Managers and Admins are emailed (Super Admins only when there are none).
+**Approve and send** sends it at once; **Send back** returns it to the Member as a draft with a reason. Members can
+withdraw it to edit. Documents a Member only signs themselves, public template links and Managers' and Admins' own
+documents are never held. Every step is in the document's audit trail.
+
+**Super Admin console:** `/admin` (also in the account menu): every organization with its people and documents,
+every account, **Create organization**, **Open**, and the log of Super Admin actions.
+
+**Upgrading from a version with Owners:** the migration makes every Owner an Admin and leaves approval **off** for
+existing organizations, so nobody is blocked. Set `SUPERADMIN_EMAILS`, then switch approval on per organization.
 
 After the first account exists, the bootstrap address has no effect; you can leave it set or remove it. The sign-up
 page now says "Invitation only".
@@ -416,6 +441,7 @@ SIGNING_P12_PASSPHRASE=<passphrase>
 TSA_URL=http://timestamp.digicert.com
 SIGNUP_MODE=invite
 ADMIN_BOOTSTRAP_EMAIL=you@yourcompany.com
+SUPERADMIN_EMAILS=you@yourcompany.com         # every organization, see "Roles and approval"
 LEGAL_NAME=Your Company Pvt Ltd                  # shown on /privacy
 LEGAL_CONTACT_EMAIL=privacy@yourcompany.com      # privacy requests and grievances; a mailbox you read
 LEGAL_ADDRESS=Street, City, PIN, India
@@ -433,9 +459,11 @@ and approval takes days, so start early:
 1. Create an MSG91 account and finish its KYC.
 2. On a DLT portal (Jio, Airtel, Vodafone Idea, ...): register your company (entity), a 6-letter sender ID (header)
    and a **Service Implicit** content template with exactly this text:
-   `{#var#} is your Xeal code to sign "{#var#}". It expires in 10 minutes. Do not share it. -Xeal`
+   `{#var#} is your OTP to sign "{#var#}". It expires in 10 minutes. Do not share it. -Xelements Health`
+   The brand at the end must match your registered company (entity) and header: DLT rejects a template that names
+   a different brand ("Brand Name is mismatched as per Entity/Header"), which is why it is not signed "-Xeal".
 3. In MSG91: add the entity ID and sender ID, then create an SMS template with the same text written as
-   `##otp## is your Xeal code to sign "##title##". It expires in 10 minutes. Do not share it. -Xeal`
+   `##otp## is your OTP to sign "##title##". It expires in 10 minutes. Do not share it. -Xelements Health`
    and the DLT template ID. Copy MSG91's **template ID** and your **auth key**, and add credit.
 4. Set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID`. The app refuses to start if either is missing.
 5. Test: put your own mobile number (`+91...`) on a recipient, open the signing link and press **Text me**. If MSG91

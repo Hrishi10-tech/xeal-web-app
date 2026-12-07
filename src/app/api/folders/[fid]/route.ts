@@ -8,7 +8,7 @@ type Ctx = { params: Promise<{ fid: string }> };
 /** Deleting a folder un-files its envelopes (they are never deleted). Admins only. */
 export const DELETE = route<Ctx>(async (req, { params: p }) => {
   const { fid } = parseParams(await p, z.object({ fid: idSchema }));
-  const ctx = await requirePermission("org:manage_settings", req.headers);
+  const ctx = await requirePermission("folder:manage", req.headers);
   const res = await prisma.folder.deleteMany({ where: { id: fid, orgId: ctx.org.id } });
   if (res.count === 0) throw notFound();
   return json({ ok: true });
@@ -17,7 +17,7 @@ export const DELETE = route<Ctx>(async (req, { params: p }) => {
 /** Rename a folder. */
 export const PATCH = route<Ctx>(async (req, { params: p }) => {
   const { fid } = parseParams(await p, z.object({ fid: idSchema }));
-  const ctx = await requirePermission("org:manage_settings", req.headers);
+  const ctx = await requirePermission("folder:manage", req.headers);
   const { name } = await parseJson(req, z.object({ name: z.string().trim().min(1).max(60) }));
   const clash = await prisma.folder.findFirst({ where: { orgId: ctx.org.id, name, NOT: { id: fid } } });
   if (clash) throw conflict("A folder with that name exists");

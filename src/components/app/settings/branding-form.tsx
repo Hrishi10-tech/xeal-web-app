@@ -20,7 +20,7 @@ export function BrandingForm({ senderName, hasLogo, canEdit }: { senderName: str
       <div className="space-y-2">
         <Label htmlFor="sender-name">Sender name</Label>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="sender-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Defaults to the workspace name" disabled={!canEdit} maxLength={100} />
+          <Input id="sender-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Defaults to the organization name" disabled={!canEdit} maxLength={100} />
           {canEdit && (
             <Button
               variant="outline"
@@ -38,7 +38,7 @@ export function BrandingForm({ senderName, hasLogo, canEdit }: { senderName: str
             </Button>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">Emails show “{name || "Workspace"} via Xeal”.</p>
+        <p className="text-xs text-muted-foreground">Emails show “{name || "Organization"} via Xeal”.</p>
       </div>
       <div className="space-y-2">
         <Label>Logo</Label>

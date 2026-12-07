@@ -72,15 +72,16 @@ export const auth = betterAuth({
           if (!d.allowed) throw new APIError("FORBIDDEN", { message: d.message, code: "SIGNUP_RESTRICTED" });
           return { data: user };
         },
-        // Every new user gets a personal workspace they own.
+        // People join organizations by invitation (Super Admins create organizations). Only the very first
+        // account on a new server gets one, as its Admin, so a fresh install is usable.
         after: async (user) => {
-          const base = slugify(user.name || user.email.split("@")[0]) || "workspace";
-          const slug = `${base}-${user.id.slice(-6).toLowerCase()}`;
+          if ((await prisma.org.count()) > 0) return;
+          const base = slugify(user.name || user.email.split("@")[0]) || "organization";
           await prisma.org.create({
             data: {
-              name: `${user.name || user.email.split("@")[0]}'s workspace`,
-              slug,
-              memberships: { create: { userId: user.id, role: "OWNER" } },
+              name: `${user.name || user.email.split("@")[0]}'s organization`,
+              slug: `${base}-${user.id.slice(-6).toLowerCase()}`,
+              memberships: { create: { userId: user.id, role: "ADMIN" } },
             },
           });
         },

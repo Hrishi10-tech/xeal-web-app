@@ -160,7 +160,7 @@ export function inviteEmail(b: Branding, a: { orgName: string; inviter: string; 
   const subject = `${a.inviter} invited you to ${a.orgName} on Xeal`;
   const inner =
     h(`Join ${esc(a.orgName)} on Xeal`) +
-    p(`${esc(a.inviter)} invited you to their workspace.`) +
+    p(`${esc(a.inviter)} invited you to their organization.`) +
     button(a.url, "Accept invitation") +
     muted(`This invitation expires on ${a.expiresAt.toUTCString()}.`);
   return { subject, html: layout(b, inner, subject, { personalLink: true }), text: `${a.inviter} invited you to ${a.orgName} on Xeal: ${a.url}${FORWARD_WARNING_TEXT}` };

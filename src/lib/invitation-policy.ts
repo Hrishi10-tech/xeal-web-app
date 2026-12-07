@@ -27,6 +27,6 @@ export function acceptRefusal(
   if (user.email.trim().toLowerCase() !== inv.email.trim().toLowerCase()) {
     return { status: 403, message: `This invitation was sent to ${inv.email}. Sign in with that address.`, code: "invite_wrong_user" };
   }
-  if (!user.emailVerified) return { status: 403, message: "Confirm your email address before joining a workspace.", code: "email_unverified" };
+  if (!user.emailVerified) return { status: 403, message: "Confirm your email address before joining an organization.", code: "email_unverified" };
   return null;
 }

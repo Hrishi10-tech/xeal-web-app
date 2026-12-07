@@ -3,7 +3,7 @@ import type { Prisma, EnvelopeStatus } from "@/generated/prisma/client";
 import type { OrgContext } from "@/lib/rbac";
 import { envelopeScope } from "@/lib/rbac";
 
-export const STATUS_FILTERS = ["DRAFT", "SENT", "VIEWED", "PARTIALLY_SIGNED", "COMPLETED", "DECLINED", "VOIDED", "EXPIRED"] as const;
+export const STATUS_FILTERS = ["DRAFT", "AWAITING_APPROVAL", "SENT", "VIEWED", "PARTIALLY_SIGNED", "COMPLETED", "DECLINED", "VOIDED", "EXPIRED"] as const;
 
 export interface ListQuery {
   q?: string;

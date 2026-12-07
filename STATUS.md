@@ -113,7 +113,7 @@ No `window.prompt`, `window.confirm` or `alert` remain in `src/`. The editor E2E
 | Editor | Delete draft, save as template, undo/redo, duplicate, phone pass | **Done** | E2E, both sizes. |
 | | Snap guides | **Partial** | Unit tested. **Not exercised by a drag in E2E.** |
 | Templates | Delete confirm, rename, open in editor, preview | **Done** | E2E, both sizes. |
-| Settings | Password, profile, sessions with revoke, create workspace, invitations (send, resend, revoke, expiry, accept, wrong account), folders, Email panel | **Done** | E2E, both sizes. |
+| Settings | Password, profile, sessions with revoke, create organization (Super Admins), invitations (send, resend, revoke, expiry, accept, wrong account), folders, Email panel | **Done** | E2E, both sizes. |
 | | Webhook delivery log with redeliver | **Done** | E2E, both sizes, development run only (see above). |
 | Signer | A clear screen for every end state | **Partial** | E2E covers completed, voided, declined, expired and invalid. **"Signed, waiting for others", link expired or replaced, revoked and network error are not asserted.** |
 | | Download of the signed copy | **Done** | E2E, both sizes. |
@@ -123,7 +123,7 @@ No `window.prompt`, `window.confirm` or `alert` remain in `src/`. The editor E2E
 
 | # | Item | State | Notes |
 |---|------|-------|-------|
-| 1 | Orgs, users, roles, server-side RBAC | **Done** | Members join by invitation; direct add was retired (account enumeration). |
+| 1 | Orgs, users, roles, server-side RBAC | **Done** | Members join by invitation; direct add was retired (account enumeration). Roles: Super Admin (`SUPERADMIN_EMAILS`, every organization, console at `/admin`, actions logged), Admin, Manager, Member; Owner merged into Admin. Approval of Members' documents (submit, approve and send, send back, withdraw, whole bulk batch). Unit-tested rules (`tests/unit/roles.test.ts`); checked by hand against a local stack with a scripted run (45 checks). **No Playwright E2E for approval or the console yet.** |
 | 2 | Upload PDF, immutable original + SHA-256 | **Done** | Immutability is a conditional write on S3 too (`If-None-Match: *`). A second write returning 412 was checked by hand against moto, not by a test. |
 | 3 | Field editor | **Done** | **Gaps:** no copy/paste between documents, no multi-select. |
 | 4 | Recipients, routing, sign it myself | **Done** | **"Sign it myself" is not E2E-covered.** |

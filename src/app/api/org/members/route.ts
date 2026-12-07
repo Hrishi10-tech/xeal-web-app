@@ -17,5 +17,5 @@ export const GET = route(async (req) => {
  * Use POST /api/org/invitations, which answers the same either way.
  */
 export const POST = route(async () => {
-  throw new HttpError(410, "Invite people by email instead (Settings → Workspace → Invite).", "use_invitations");
+  throw new HttpError(410, "Invite people by email instead (Settings → Organization → Invite).", "use_invitations");
 });

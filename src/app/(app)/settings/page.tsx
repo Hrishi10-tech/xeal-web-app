@@ -6,7 +6,8 @@ import { AccountSecurity } from "@/components/app/settings/account-security";
 import { ProfileForm, ChangePasswordForm, SessionsList } from "@/components/app/settings/account-forms";
 import { Members } from "@/components/app/settings/members";
 import { WorkspaceName, ComplianceForm } from "@/components/app/settings/workspace-form";
-import { CreateWorkspaceButton, Invitations, FoldersAdmin, EmailPanel } from "@/components/app/settings/workspace-admin";
+import { CreateOrganizationButton, Invitations, FoldersAdmin, EmailPanel, ApprovalSetting } from "@/components/app/settings/workspace-admin";
+import { ROLE_LABEL } from "@/lib/roles";
 import { BrandingForm } from "@/components/app/settings/branding-form";
 import { Developers } from "@/components/app/settings/developers";
 import { EmbedOrigins } from "@/components/app/settings/embed-origins";
@@ -55,7 +56,7 @@ export default async function SettingsPage() {
   const hasPassword = accounts.some((a) => a.providerId === "credential");
   const nav: [string, string][] = [
     ["account", "Account"],
-    ["workspace", "Workspace"],
+    ["organization", "Organization"],
     ...(canSettings ? ([["email", "Email"]] as [string, string][]) : []),
     ["branding", "Branding"],
     ["compliance", "Compliance"],
@@ -68,10 +69,10 @@ export default async function SettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {ctx.org.name} · you are {ctx.role.toLowerCase()}
+            {ctx.org.name} · you are {ctx.role === "ADMIN" ? "an" : "a"} {ROLE_LABEL[ctx.role]}
           </p>
         </div>
-        <CreateWorkspaceButton />
+        {ctx.superAdmin && <CreateOrganizationButton />}
       </div>
       <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 text-sm" aria-label="Settings sections">
         {nav.map(([id, label]) => (
@@ -98,10 +99,13 @@ export default async function SettingsPage() {
         </div>
       </Section>
 
-      <Section id="workspace" title="Workspace" description="Name, members, invitations and folders. Roles are enforced on every request.">
+      <Section id="organization" title="Organization" description="Name, approval, people, invitations and folders. Roles are enforced on every request.">
         <div className="space-y-8">
           <WorkspaceName name={org.name} canEdit={canSettings} />
-          <Sub title="Members">
+          <Sub title="Approval">
+            <ApprovalSetting enabled={org.approvalRequired} canEdit={canSettings} />
+          </Sub>
+          <Sub title="People">
             <Members members={members.map((m) => ({ id: m.id, role: m.role, user: m.user }))} myRole={ctx.role} myUserId={ctx.user.id} />
           </Sub>
           {canMembers && (
@@ -110,13 +114,13 @@ export default async function SettingsPage() {
             </Sub>
           )}
           <Sub title="Folders">
-            <FoldersAdmin folders={folders.map((f) => ({ id: f.id, name: f.name, count: f._count.envelopes }))} canEdit={canSettings} />
+            <FoldersAdmin folders={folders.map((f) => ({ id: f.id, name: f.name, count: f._count.envelopes }))} canEdit={can(ctx.role, "folder:manage")} />
           </Sub>
         </div>
       </Section>
 
       {canSettings && (
-        <Section id="email" title="Email" description="Delivery health for this workspace. Every email is logged and retried; failures appear on the envelope with a Retry button.">
+        <Section id="email" title="Email" description="Delivery health for this organization. Every email is logged and retried; failures appear on the envelope with a Retry button.">
           <EmailPanel />
         </Section>
       )}

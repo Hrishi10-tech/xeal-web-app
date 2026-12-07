@@ -6,12 +6,15 @@ import { StatusBadge, statusLabel } from "@/components/app/status-badge";
 import { LocalTime } from "@/components/app/local-time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoveToFolderMenu } from "@/components/app/move-to-folder";
 import { Icon } from "@/components/app/icons";
 import { cn } from "@/lib/utils";
 import { prisma } from "@/lib/db";
 import { envelopeScope } from "@/lib/rbac";
 import { pendingInvitationsFor } from "@/lib/invitations";
 import { InvitationsBanner } from "@/components/app/invitations-banner";
+import { approvalQueueWhere } from "@/lib/envelopes/approval";
+import { can } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Documents" };
@@ -39,6 +42,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     take: 5,
   });
   const invitations = await pendingInvitationsFor(ctx.user);
+  const waitingForMe = can(ctx.role, "envelope:approve") ? await prisma.envelope.count({ where: approvalQueueWhere(ctx) }) : 0;
   const total = Object.values(data.countByStatus).reduce((a, b) => a + b, 0);
   const actionCount = (data.countByStatus.SENT ?? 0) + (data.countByStatus.VIEWED ?? 0) + (data.countByStatus.PARTIALLY_SIGNED ?? 0);
   const href = (patch: Record<string, string | undefined>) => {
@@ -70,6 +74,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </div>
 
       <InvitationsBanner invitations={invitations} verified={ctx.user.emailVerified} />
+
+      {waitingForMe > 0 && (
+        <Link href="/approvals" className="flex items-center gap-3 rounded-card border border-warning/50 bg-surface p-4 text-sm hover:bg-raised" data-testid="approvals-banner">
+          <Icon name="alert" className="size-5 shrink-0 text-warning" />
+          <span className="flex-1">
+            <span className="font-medium">
+              {waitingForMe} document{waitingForMe === 1 ? "" : "s"} waiting for your approval
+            </span>
+            <span className="block text-muted-foreground">Nobody receives them until a Manager or Admin approves.</span>
+          </span>
+          <span className="text-primary">Review</span>
+        </Link>
+      )}
 
       {failedDeliveries.length > 0 && (
         <div className="flex items-start gap-3 rounded-card border border-destructive/50 bg-surface p-4 text-sm" role="alert" data-testid="dashboard-delivery-banner">
@@ -149,15 +166,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             const actors = e.recipients.filter((r) => r.role !== "CC");
             const done = actors.filter((r) => r.status === "COMPLETED").length;
             return (
-              <li key={e.id}>
+              <li key={e.id} className="flex items-center hover:bg-raised">
                 <Link
                   href={e.status === "DRAFT" ? `/envelopes/${e.id}/edit` : `/envelopes/${e.id}`}
-                  className="flex flex-col gap-2 px-4 py-4 hover:bg-raised sm:flex-row sm:items-center sm:gap-4"
+                  className="flex min-w-0 flex-1 flex-col gap-2 py-4 pl-4 sm:flex-row sm:items-center sm:gap-4"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-foreground">{e.title}</div>
                     <div className="mt-0.5 truncate text-sm text-muted-foreground">
                       {actors.length ? actors.map((r) => r.name).join(", ") : "No recipients yet"}
+                      {e.folder && (
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs">
+                          <Icon name="folder" className="size-3" />
+                          {e.folder.name}
+                        </span>
+                      )}
                       {e.tags.length > 0 && <span className="ml-2 text-xs">#{e.tags.join(" #")}</span>}
                     </div>
                   </div>
@@ -171,6 +194,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     <StatusBadge status={e.status} />
                   </div>
                 </Link>
+                <div className="px-2">
+                  <MoveToFolderMenu envelopeId={e.id} title={e.title} folderId={e.folder?.id ?? null} folders={folders.map((f) => ({ id: f.id, name: f.name }))} />
+                </div>
               </li>
             );
           })}

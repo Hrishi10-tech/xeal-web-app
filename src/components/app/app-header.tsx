@@ -21,15 +21,21 @@ const NAV = [
   { href: "/templates", label: "Templates", icon: "template" as const },
   { href: "/settings", label: "Settings", icon: "settings" as const },
 ];
+const APPROVALS = { href: "/approvals", label: "Approvals" };
 
 export function AppHeader({
   user,
   org,
   orgs,
+  approvalsWaiting = 0,
+  superAdmin = false,
 }: {
   user: { name: string; email: string };
   org: { id: string; name: string; role: string };
   orgs: { id: string; name: string }[];
+  /** Documents waiting for this person's approval. */
+  approvalsWaiting?: number;
+  superAdmin?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -41,7 +47,7 @@ export function AppHeader({
             <Wordmark height={28} />
           </Link>
           <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Main">
-            {NAV.map((n) => {
+            {[NAV[0], NAV[1], APPROVALS, NAV[2]].map((n) => {
               const active = pathname === n.href || pathname.startsWith(n.href + "/");
               return (
                 <Link
@@ -54,6 +60,11 @@ export function AppHeader({
                   aria-current={active ? "page" : undefined}
                 >
                   {n.label}
+                  {n.href === APPROVALS.href && approvalsWaiting > 0 && (
+                    <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-xs text-background" data-testid="approvals-count">
+                      {approvalsWaiting}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -79,7 +90,7 @@ export function AppHeader({
                   <div className="truncate text-xs font-normal text-muted-foreground">{user.email}</div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Workspace</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Organization</DropdownMenuLabel>
                 {orgs.map((o) => (
                   <DropdownMenuItem
                     key={o.id}
@@ -92,7 +103,19 @@ export function AppHeader({
                     {o.id === org.id && <Icon name="check" className="ml-auto size-4 text-primary" />}
                   </DropdownMenuItem>
                 ))}
+                {superAdmin && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/admin" data-testid="super-admin-console">
+                      All organizations (Super Admin)
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href="/approvals">
+                    Approvals{approvalsWaiting > 0 ? ` (${approvalsWaiting})` : ""}
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link href="/settings">Settings</Link>
                 </DropdownMenuItem>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { route, json, parseJson, forbidden, enforceRateLimit } from "@/lib/http";
-import { requirePermission, assignableRoles, requireVerifiedEmail } from "@/lib/rbac";
+import { requirePermission, assignableRoles, requireVerifiedEmail, ROLE_LABEL } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { inviteMember } from "@/lib/invitations";
 
@@ -19,8 +19,8 @@ export const POST = route(async (req) => {
   const ctx = await requirePermission("org:manage_members", req.headers);
   requireVerifiedEmail(ctx);
   await enforceRateLimit(`invite:${ctx.org.id}`, 50, 3600);
-  const body = await parseJson(req, z.object({ email: z.string().trim().toLowerCase().email().max(254), role: z.enum(["OWNER", "ADMIN", "MEMBER"]) }));
-  if (!assignableRoles(ctx.role).includes(body.role)) throw forbidden(`You cannot grant the ${body.role.toLowerCase()} role.`);
+  const body = await parseJson(req, z.object({ email: z.string().trim().toLowerCase().email().max(254), role: z.enum(["ADMIN", "MANAGER", "MEMBER"]) }));
+  if (!assignableRoles(ctx.role).includes(body.role)) throw forbidden(`You cannot give the ${ROLE_LABEL[body.role]} role.`);
   const alreadyMember = await prisma.membership.findFirst({ where: { orgId: ctx.org.id, user: { email: body.email } }, select: { id: true } });
   // Do not reveal membership or account existence: existing members simply get no new invitation.
   if (!alreadyMember) await inviteMember(ctx.org.id, body.email, body.role, { id: ctx.user.id, name: ctx.user.name });

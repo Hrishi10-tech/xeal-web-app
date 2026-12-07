@@ -201,13 +201,8 @@ function toRouting(r: Recipient): RoutingRecipient {
   return { id: r.id, role: r.role, routingOrder: r.routingOrder, status: r.status };
 }
 
-export async function sendEnvelope(ctx: OrgContext, envelopeId: string, reqCtx: AuditContext) {
-  requireVerifiedEmail(ctx);
-  const envelope = await prisma.envelope.findUniqueOrThrow({
-    where: { id: envelopeId },
-    include: { recipients: true, fields: true, documents: true },
-  });
-  if (envelope.status !== "DRAFT" || envelope.discardedAt) throw conflict("This envelope was already sent.", "already_sent");
+/** Checks an envelope is complete enough to go to signers (also run before it is submitted for approval). */
+export function assertSendable(envelope: Envelope & { recipients: Recipient[]; fields: { recipientId: string; type: FieldType }[] }) {
   if (envelope.expiresAt && envelope.expiresAt < new Date()) throw badRequest("The expiry date is in the past.");
   const idx = new Map(envelope.recipients.map((r, i) => [r.id, i]));
   const errors = validateRecipients(
@@ -215,11 +210,32 @@ export async function sendEnvelope(ctx: OrgContext, envelopeId: string, reqCtx: 
     envelope.fields.map((f) => ({ recipientIndex: idx.get(f.recipientId)!, type: f.type })),
   );
   if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join(" "), "invalid_envelope", { errors });
+}
+
+/**
+ * Sends a draft to its signers. With `approval`, sends an envelope waiting for approval instead: the caller
+ * (a Manager, Admin or Super Admin) is recorded as the approver in the same transaction.
+ */
+export async function sendEnvelope(ctx: OrgContext, envelopeId: string, reqCtx: AuditContext, opts: { approval?: boolean } = {}) {
+  requireVerifiedEmail(ctx);
+  const envelope = await prisma.envelope.findUniqueOrThrow({
+    where: { id: envelopeId },
+    include: { recipients: true, fields: true, documents: true },
+  });
+  const from = opts.approval ? "AWAITING_APPROVAL" : "DRAFT";
+  if (envelope.status !== from || envelope.discardedAt) {
+    throw opts.approval ? conflict("This document is no longer waiting for approval.", "not_awaiting_approval") : conflict("This envelope was already sent.", "already_sent");
+  }
+  assertSendable(envelope);
 
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
-    const updated = await tx.envelope.updateMany({ where: { id: envelopeId, status: "DRAFT", discardedAt: null }, data: { status: "SENT", sentAt: now } });
-    if (updated.count === 0) throw conflict("This envelope was already sent.", "already_sent");
+    const updated = await tx.envelope.updateMany({
+      where: { id: envelopeId, status: from, discardedAt: null },
+      data: { status: "SENT", sentAt: now, ...(opts.approval ? { approvedAt: now, approvedById: ctx.user.id } : {}) },
+    });
+    if (updated.count === 0) throw opts.approval ? conflict("This document is no longer waiting for approval.", "not_awaiting_approval") : conflict("This envelope was already sent.", "already_sent");
+    if (opts.approval) await appendAudit(envelopeId, "envelope.approved", userActor(ctx), reqCtx, { role: ctx.role }, tx);
     await appendAudit(envelopeId, "envelope.sent", userActor(ctx), reqCtx, {
       routing: envelope.routing,
       recipients: envelope.recipients.map((r) => ({ email: r.email, role: r.role, order: r.routingOrder })),
@@ -249,7 +265,7 @@ export async function sendEnvelope(ctx: OrgContext, envelopeId: string, reqCtx: 
  */
 export async function advanceRouting(envelopeId: string, tx: Prisma.TransactionClient) {
   const envelope = await tx.envelope.findUniqueOrThrow({ where: { id: envelopeId }, include: { recipients: true } });
-  if (isTerminal(envelope.status) || envelope.status === "DRAFT") return { notified: [] as string[], deliveryIds: [] as string[] };
+  if (isTerminal(envelope.status) || envelope.status === "DRAFT" || envelope.status === "AWAITING_APPROVAL") return { notified: [] as string[], deliveryIds: [] as string[] };
   const due = recipientsToNotify(envelope.routing, envelope.recipients.map(toRouting));
   const now = new Date();
   const notified: string[] = [];
@@ -285,6 +301,7 @@ export async function refreshStatus(envelopeId: string, tx: Prisma.TransactionCl
 
 export async function voidEnvelope(ctx: OrgContext, envelope: Envelope, reason: string, reqCtx: AuditContext) {
   if (envelope.status === "DRAFT") throw conflict("Drafts can be deleted instead of voided.");
+  if (envelope.status === "AWAITING_APPROVAL") throw conflict("This document has not been sent yet. Withdraw it instead.");
   if (isTerminal(envelope.status)) throw conflict(`This envelope is already ${envelope.status.toLowerCase()}.`);
   const ids = await prisma.$transaction(async (tx) => {
     const res = await tx.envelope.updateMany({
@@ -307,7 +324,7 @@ export async function voidEnvelope(ctx: OrgContext, envelope: Envelope, reason: 
 }
 
 export async function resendToRecipient(ctx: OrgContext | null, envelope: Envelope, recipientId: string, reqCtx: AuditContext, reminder = false) {
-  if (isTerminal(envelope.status) || envelope.status === "DRAFT") throw conflict("Only in-progress envelopes can be resent.");
+  if (isTerminal(envelope.status) || envelope.status === "DRAFT" || envelope.status === "AWAITING_APPROVAL") throw conflict("Only in-progress envelopes can be resent.");
   const r = await prisma.recipient.findFirst({ where: { id: recipientId, envelopeId: envelope.id } });
   if (!r) throw badRequest("Unknown recipient");
   if (r.role === "CC" || r.status === "COMPLETED" || r.status === "DECLINED" || r.status === "CREATED") {
@@ -332,7 +349,7 @@ export async function reassignRecipient(
   reqCtx: AuditContext,
   reason?: string,
 ) {
-  if (isTerminal(envelope.status) || envelope.status === "DRAFT") throw conflict("Only in-progress envelopes can be reassigned.");
+  if (isTerminal(envelope.status) || envelope.status === "DRAFT" || envelope.status === "AWAITING_APPROVAL") throw conflict("Only in-progress envelopes can be reassigned.");
   const r = await prisma.recipient.findFirst({ where: { id: recipientId, envelopeId: envelope.id } });
   if (!r || r.role === "CC") throw badRequest("Unknown recipient");
   if (r.status === "COMPLETED" || r.status === "DECLINED") throw conflict("This recipient already finished.");

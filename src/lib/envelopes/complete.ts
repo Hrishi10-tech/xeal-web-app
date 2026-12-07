@@ -35,7 +35,7 @@ export async function completeEnvelope(envelopeId: string) {
     },
   });
   if (e.status === "COMPLETED" && e.sealedKey) return { alreadyCompleted: true };
-  if (["VOIDED", "DECLINED", "EXPIRED", "DRAFT"].includes(e.status)) return { skipped: e.status };
+  if (["VOIDED", "DECLINED", "EXPIRED", "DRAFT", "AWAITING_APPROVAL"].includes(e.status)) return { skipped: e.status };
   if (!allActorsComplete(e.recipients)) return { skipped: "not_all_signed" };
 
   const doc = e.documents[0];

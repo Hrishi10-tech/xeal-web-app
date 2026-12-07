@@ -16,6 +16,7 @@ export const GET = route(async (req) => {
     part11Enabled: org.part11Enabled,
     sessionTimeoutMinutes: org.sessionTimeoutMinutes,
     embedAllowedOrigins: org.embedAllowedOrigins,
+    approvalRequired: org.approvalRequired,
     role: ctx.role,
   });
 });
@@ -26,13 +27,14 @@ const patch = z.object({
   part11Enabled: z.boolean().optional(),
   sessionTimeoutMinutes: z.number().int().min(5).max(240).optional(),
   embedAllowedOrigins: z.array(z.string().max(200)).max(20).optional(),
+  approvalRequired: z.boolean().optional(),
 });
 
 export const PATCH = route(async (req) => {
   const ctx = await requirePermission("org:manage_settings", req.headers);
   const body = await parseJson(req, patch);
-  // Turning compliance mode off weakens controls for everyone: owners only.
-  if (body.part11Enabled === false && ctx.org.part11Enabled && !can(ctx.role, "org:delete")) throw forbidden("Only owners can turn off Part 11 mode.");
+  // Turning compliance mode off weakens controls for everyone: Super Admins only.
+  if (body.part11Enabled === false && ctx.org.part11Enabled && !can(ctx.role, "org:compliance_off")) throw forbidden("Only a Super Admin can turn off Part 11 mode.");
   let embedAllowedOrigins: string[] | undefined;
   if (body.embedAllowedOrigins) {
     embedAllowedOrigins = [];

@@ -15,7 +15,8 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export const POST = route<Ctx>(async (req, { params: p }) => {
   const { id } = parseParams(await p, z.object({ id: idSchema }));
-  const ctx = await requirePermission("template:manage", req.headers);
+  // Anyone can start a document from a public link with no approval step, so Members may not turn one on.
+  const ctx = await requirePermission("template:public_link", req.headers);
   const t = await requireTemplate(ctx, id, "manage");
   const { enabled, rotate } = await parseJson(req, z.object({ enabled: z.boolean(), rotate: z.boolean().optional() }));
   if (enabled) {

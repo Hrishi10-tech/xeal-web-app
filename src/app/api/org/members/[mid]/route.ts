@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { route, json, parseJson, parseParams, idSchema, forbidden, notFound, conflict } from "@/lib/http";
 import { requirePermission, assignableRoles } from "@/lib/rbac";
+import { lastAdminRefusal } from "@/lib/roles";
+import { logPlatform } from "@/lib/platform-audit";
 import { prisma } from "@/lib/db";
-import type { OrgRole } from "@/generated/prisma/client";
 
 type Ctx = { params: Promise<{ mid: string }> };
 
@@ -12,24 +13,19 @@ async function load(orgId: string, mid: string) {
   return m;
 }
 
-/** Admins may manage members only; owners may manage everyone. A workspace always keeps one owner. */
-function canTouch(actor: OrgRole, target: OrgRole) {
-  return actor === "OWNER" || (actor === "ADMIN" && target === "MEMBER");
-}
+const otherAdmins = (orgId: string, excludingId: string) => prisma.membership.count({ where: { orgId, role: "ADMIN", id: { not: excludingId } } });
 
-async function ensureAnotherOwner(orgId: string, excludingId: string) {
-  const owners = await prisma.membership.count({ where: { orgId, role: "OWNER", id: { not: excludingId } } });
-  if (owners === 0) throw conflict("A workspace needs at least one owner.");
-}
-
+/** Admins and Super Admins change roles. An organization always keeps an Admin unless a Super Admin decides otherwise. */
 export const PATCH = route<Ctx>(async (req, { params: p }) => {
   const { mid } = parseParams(await p, z.object({ mid: idSchema }));
   const ctx = await requirePermission("org:manage_members", req.headers);
-  const { role } = await parseJson(req, z.object({ role: z.enum(["OWNER", "ADMIN", "MEMBER"]) }));
+  const { role } = await parseJson(req, z.object({ role: z.enum(["ADMIN", "MANAGER", "MEMBER"]) }));
   const m = await load(ctx.org.id, mid);
-  if (!canTouch(ctx.role, m.role) || !assignableRoles(ctx.role).includes(role)) throw forbidden();
-  if (m.role === "OWNER" && role !== "OWNER") await ensureAnotherOwner(ctx.org.id, m.id);
+  if (!assignableRoles(ctx.role).includes(role)) throw forbidden();
+  const refusal = lastAdminRefusal({ actor: ctx.role, targetRole: m.role, newRole: role, otherAdmins: await otherAdmins(ctx.org.id, m.id) });
+  if (refusal) throw conflict(refusal);
   await prisma.membership.update({ where: { id: m.id }, data: { role } });
+  if (ctx.superAdmin) await logPlatform(ctx.user, "member.role_changed", { orgId: ctx.org.id, targetId: m.userId, detail: { from: m.role, to: role } });
   return json({ ok: true });
 });
 
@@ -37,8 +33,9 @@ export const DELETE = route<Ctx>(async (req, { params: p }) => {
   const { mid } = parseParams(await p, z.object({ mid: idSchema }));
   const ctx = await requirePermission("org:manage_members", req.headers);
   const m = await load(ctx.org.id, mid);
-  if (!canTouch(ctx.role, m.role)) throw forbidden();
-  if (m.role === "OWNER") await ensureAnotherOwner(ctx.org.id, m.id);
+  const refusal = lastAdminRefusal({ actor: ctx.role, targetRole: m.role, newRole: null, otherAdmins: await otherAdmins(ctx.org.id, m.id) });
+  if (refusal) throw conflict(refusal);
   await prisma.membership.delete({ where: { id: m.id } });
+  if (ctx.superAdmin) await logPlatform(ctx.user, "member.removed", { orgId: ctx.org.id, targetId: m.userId, detail: { role: m.role } });
   return json({ ok: true });
 });

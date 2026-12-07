@@ -9,26 +9,27 @@ import { assertPublicHttpUrl } from "@/lib/ssrf";
 import { sniff } from "@/lib/upload";
 
 describe("RBAC", () => {
-  it("members cannot manage the org or read others' envelopes", () => {
+  it("members cannot manage the organization or read others' envelopes", () => {
     expect(can("MEMBER", "org:manage_members")).toBe(false);
     expect(can("MEMBER", "envelope:read_all")).toBe(false);
     expect(can("ADMIN", "envelope:read_all")).toBe(true);
     expect(can("ADMIN", "org:delete")).toBe(false);
-    expect(can("OWNER", "org:delete")).toBe(true);
+    expect(can("SUPER_ADMIN", "org:delete")).toBe(true);
   });
-  it("only owners can grant admin or owner", () => {
-    expect(assignableRoles("OWNER")).toEqual(["OWNER", "ADMIN", "MEMBER"]);
-    expect(assignableRoles("ADMIN")).toEqual(["MEMBER"]);
+  it("Admins and Super Admins give roles; nobody gives Super Admin", () => {
+    expect(assignableRoles("SUPER_ADMIN")).toEqual(["ADMIN", "MANAGER", "MEMBER"]);
+    expect(assignableRoles("ADMIN")).toEqual(["ADMIN", "MANAGER", "MEMBER"]);
+    expect(assignableRoles("MANAGER")).toEqual([]);
     expect(assignableRoles("MEMBER")).toEqual([]);
   });
-  it("envelope access respects org and ownership", () => {
+  it("envelope access respects org and ownership", async () => {
     const org = { id: "o1", name: "", slug: "", part11Enabled: false, sessionTimeoutMinutes: 30, brandSenderName: null, brandLogoKey: null };
     const member = { role: "MEMBER" as const, user: { id: "u1", email: "", name: "", twoFactorEnabled: false, emailVerified: true }, org };
     const admin = { ...member, role: "ADMIN" as const, user: { ...member.user, id: "u2" } };
-    expect(canAccessEnvelope(member, { orgId: "o1", createdById: "u1" }, "manage")).toBe(true);
-    expect(canAccessEnvelope(member, { orgId: "o1", createdById: "u9" }, "read")).toBe(false);
-    expect(canAccessEnvelope(admin, { orgId: "o1", createdById: "u9" }, "manage")).toBe(true);
-    expect(canAccessEnvelope(admin, { orgId: "other", createdById: "u2" }, "read")).toBe(false);
+    expect(await canAccessEnvelope(member, { orgId: "o1", createdById: "u1" }, "manage")).toBe(true);
+    expect(await canAccessEnvelope(member, { orgId: "o1", createdById: "u9" }, "read")).toBe(false);
+    expect(await canAccessEnvelope(admin, { orgId: "o1", createdById: "u9" }, "manage")).toBe(true);
+    expect(await canAccessEnvelope(admin, { orgId: "other", createdById: "u2" }, "read")).toBe(false);
   });
 });
 

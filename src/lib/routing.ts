@@ -10,7 +10,7 @@
 
 export type RRole = "SIGNER" | "APPROVER" | "CC";
 export type RStatus = "CREATED" | "SENT" | "VIEWED" | "COMPLETED" | "DECLINED";
-export type EStatus = "DRAFT" | "SENT" | "VIEWED" | "PARTIALLY_SIGNED" | "COMPLETED" | "DECLINED" | "VOIDED" | "EXPIRED";
+export type EStatus = "DRAFT" | "AWAITING_APPROVAL" | "SENT" | "VIEWED" | "PARTIALLY_SIGNED" | "COMPLETED" | "DECLINED" | "VOIDED" | "EXPIRED";
 
 export interface RoutingRecipient {
   id: string;
@@ -57,7 +57,7 @@ export function allActorsComplete(recipients: RoutingRecipient[]): boolean {
  * DECLINED) and DRAFT are sticky and passed through.
  */
 export function deriveStatus(current: EStatus, recipients: RoutingRecipient[]): EStatus {
-  if (current === "DRAFT" || current === "VOIDED" || current === "EXPIRED" || current === "COMPLETED") return current;
+  if (current === "DRAFT" || current === "AWAITING_APPROVAL" || current === "VOIDED" || current === "EXPIRED" || current === "COMPLETED") return current;
   if (recipients.some((r) => r.status === "DECLINED")) return "DECLINED";
   const actors = recipients.filter(isActor);
   const done = actors.filter((r) => r.status === "COMPLETED").length;

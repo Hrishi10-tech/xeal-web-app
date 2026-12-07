@@ -28,7 +28,7 @@ export const SMS_VAR_MAX = 30;
 /**
  * The one-time-code SMS. Its text is the registered DLT template, so it must not change without registering the
  * new text first. On the DLT portal it reads:
- *   {#var#} is your Xeal code to sign "{#var#}". It expires in 10 minutes. Do not share it. -Xeal
+ *   {#var#} is your OTP to sign "{#var#}". It expires in 10 minutes. Do not share it. -Xelements Health
  * and in MSG91 the same template uses ##otp## and ##title##.
  */
 export function otpSms(code: string, title: string): { body: string; vars: { otp: string; title: string } } {
@@ -36,7 +36,7 @@ export function otpSms(code: string, title: string): { body: string; vars: { otp
   // Plain cut, no "…": a non-GSM character would switch the SMS to Unicode, which DLT matching can reject.
   const short = t.slice(0, SMS_VAR_MAX).trimEnd();
   return {
-    body: `${code} is your Xeal code to sign "${short}". It expires in 10 minutes. Do not share it. -Xeal`,
+    body: `${code} is your OTP to sign "${short}". It expires in 10 minutes. Do not share it. -Xelements Health`,
     vars: { otp: code, title: short },
   };
 }

@@ -49,6 +49,8 @@ x-app-env: &app-env
   SIGNUP_MODE: ${SIGNUP_MODE:-invite}
   SIGNUP_ALLOWED_DOMAINS: ${SIGNUP_ALLOWED_DOMAINS:-}
   ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+  # Super Admins: every organization (comma-separated addresses)
+  SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
   # Operator details on the public privacy policy (/privacy)
   LEGAL_NAME: ${LEGAL_NAME:-}
   LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:-}

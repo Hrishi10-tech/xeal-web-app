@@ -17,6 +17,9 @@ import type { PageMeta } from "@/components/pdf/pdf-pages";
 import { prisma } from "@/lib/db";
 import { Icon } from "@/components/app/icons";
 import { cn } from "@/lib/utils";
+import { ApprovalCard } from "@/components/app/approval-card";
+import { can } from "@/lib/roles";
+import { logPlatform } from "@/lib/platform-audit";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Envelope" };
@@ -42,6 +45,10 @@ const EVENT_LABELS: Record<string, string> = {
   "recipient.reminded": "Reminder sent",
   "recipient.resent": "Link resent",
   "recipient.reauthenticated": "Re-authenticated to sign",
+  "envelope.submitted": "Submitted for approval",
+  "envelope.approved": "Approved",
+  "envelope.rejected": "Sent back by approver",
+  "envelope.withdrawn": "Withdrawn from approval",
   "envelope.voided": "Voided",
   "envelope.declined": "Declined",
   "envelope.expired": "Expired",
@@ -58,7 +65,13 @@ export default async function EnvelopePage({ params }: { params: Promise<{ id: s
   const e = await envelopeDetail(id);
   const chain = await loadChain(id);
   const verification = verifyChain(chain);
-  const canManage = canAccessEnvelope(ctx, envelope, "manage");
+  const canManage = await canAccessEnvelope(ctx, envelope, "manage");
+  // A Super Admin reading another organization's document is recorded in the service-wide log.
+  if (ctx.superAdmin && !ctx.member) await logPlatform(ctx.user, "envelope.viewed", { orgId: ctx.org.id, targetId: id, detail: { title: envelope.title } });
+  const awaiting = e.status === "AWAITING_APPROVAL";
+  const batchSize = awaiting && e.bulkBatchId && can(ctx.role, "envelope:approve")
+    ? await prisma.envelope.count({ where: { orgId: ctx.org.id, bulkBatchId: e.bulkBatchId, status: "AWAITING_APPROVAL", discardedAt: null } })
+    : 0;
   const inFlight = ["SENT", "VIEWED", "PARTIALLY_SIGNED"].includes(e.status);
   const active = new Set(activeRecipients(e.routing, e.recipients).map((r) => r.id));
   const doc = e.documents[0];
@@ -96,7 +109,7 @@ export default async function EnvelopePage({ params }: { params: Promise<{ id: s
             <StatusBadge status={e.status} />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            From {e.createdBy.name} · sent <LocalTime iso={e.sentAt} />
+            From {e.createdBy.name} · {awaiting ? <>submitted <LocalTime iso={e.submittedAt} /></> : <>sent <LocalTime iso={e.sentAt} /></>}
             {e.completedAt && (
               <>
                 {" "}
@@ -118,6 +131,17 @@ export default async function EnvelopePage({ params }: { params: Promise<{ id: s
           {canManage && inFlight && <VoidButton envelopeId={e.id} />}
         </div>
       </div>
+
+      {awaiting && (
+        <ApprovalCard
+          envelopeId={e.id}
+          submittedBy={e.createdBy.name}
+          submittedAt={e.submittedAt?.toISOString() ?? null}
+          canDecide={canManage && can(ctx.role, "envelope:approve") && e.createdById !== ctx.user.id}
+          canWithdraw={e.createdById === ctx.user.id}
+          batchSize={batchSize}
+        />
+      )}
 
       {failed.length > 0 && (
         <div className="flex items-start gap-3 rounded-card border border-destructive/50 bg-surface p-4 text-sm" role="alert" data-testid="delivery-failed-banner">

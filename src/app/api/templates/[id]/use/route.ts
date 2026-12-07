@@ -3,7 +3,7 @@ import { route, json, parseParams, parseJson, idSchema, requestContext } from "@
 import { requirePermission } from "@/lib/rbac";
 import { requireTemplate } from "@/lib/template-access";
 import { envelopeFromTemplate } from "@/lib/templates";
-import { sendEnvelope } from "@/lib/envelopes/service";
+import { sendOrSubmit } from "@/lib/envelopes/approval";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,6 +20,6 @@ export const POST = route<Ctx>(async (req, { params: p }) => {
   const t = await requireTemplate(ctx, id, "use");
   const input = await parseJson(req, body);
   const env = await envelopeFromTemplate(ctx, t, input.recipients, requestContext(req), { title: input.title });
-  if (input.send) await sendEnvelope(ctx, env.id, requestContext(req));
-  return json({ id: env.id, sent: input.send }, { status: 201 });
+  const r = input.send ? await sendOrSubmit(ctx, env.id, requestContext(req)) : null;
+  return json({ id: env.id, sent: Boolean(r && !r.submitted), submitted: Boolean(r?.submitted) }, { status: 201 });
 });

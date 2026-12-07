@@ -104,9 +104,11 @@ model RateLimit {
 
 // ───────────── Xeal domain ─────────────
 
+// Roles inside one organization. Super Admin is not a role here: it is a server setting (SUPERADMIN_EMAILS)
+// that reaches every organization.
 enum OrgRole {
-  OWNER
   ADMIN
+  MANAGER
   MEMBER
 }
 
@@ -122,6 +124,8 @@ model Org {
   sessionTimeoutMinutes Int    @default(30)
   // Origins allowed to frame /embed (CSP frame-ancestors). Empty = embedding disabled.
   embedAllowedOrigins String[]  @default([])
+  // Members' documents wait for a Manager or Admin to approve them before signers get them.
+  approvalRequired Boolean     @default(true)
   createdAt       DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
   memberships     Membership[]
@@ -160,6 +164,7 @@ model Folder {
 
 enum EnvelopeStatus {
   DRAFT
+  AWAITING_APPROVAL
   SENT
   VIEWED
   PARTIALLY_SIGNED
@@ -201,6 +206,13 @@ model Envelope {
   notifyOnSign      Boolean        @default(true)
   // Discarded drafts are kept (audit rows are append-only) but hidden everywhere
   discardedAt       DateTime?      @db.Timestamptz(3)
+  // Approval: a Member submits, a Manager/Admin/Super Admin approves (which sends it) or rejects (back to draft).
+  submittedAt       DateTime?      @db.Timestamptz(3)
+  approvedAt        DateTime?      @db.Timestamptz(3)
+  approvedById      String?
+  rejectedAt        DateTime?      @db.Timestamptz(3)
+  rejectedById      String?
+  rejectionReason   String?
   // P1: folders, tags, template provenance, bulk batch
   folderId          String?
   tags              String[]       @default([])
@@ -518,6 +530,21 @@ model EmailDelivery {
   @@index([envelopeId])
   @@index([recipientId])
   @@index([orgId, status, failedAt])
+}
+
+// Service-wide record of what Super Admins did (opening organizations, creating them, changing people).
+model PlatformAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actorEmail String
+  action     String
+  orgId      String?
+  targetId   String?
+  detail     Json     @default("{}")
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([orgId])
 }
 
 model WorkerHeartbeat {

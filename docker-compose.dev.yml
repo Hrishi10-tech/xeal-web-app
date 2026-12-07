@@ -69,6 +69,7 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-secret-change-me-0123456789abcdef}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       MAIL_FROM: "Xeal <no-reply@xeal.local>"
