@@ -1,0 +1,105 @@
+# Lightsail + RDS stack: Caddy (automatic TLS) → app (web) + worker (jobs). The database is Amazon RDS (reached over
+# Lightsail VPC peering) and documents live in S3. Deployed by .github/workflows/deploy-lightsail.yml, which runs
+# remote-deploy.sh on the server; see README.md here.
+#
+# Same app settings as docker-compose.prod.yml (the workflow fails if the two lists drift apart), except:
+#   - DATABASE_URL is given in full and points at RDS, with TLS verified against Amazon's CA bundle;
+#   - there is no postgres service;
+#   - S3 keys are required: Lightsail instances cannot carry an IAM role.
+
+name: xeal-prod
+
+x-app-env: &app-env
+  NODE_ENV: production
+  APP_URL: https://${XEAL_DOMAIN:?set XEAL_DOMAIN}
+  BETTER_AUTH_URL: https://${XEAL_DOMAIN:?set XEAL_DOMAIN}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (openssl rand -base64 32)}
+  # postgresql://USER:URL-ENCODED-PASSWORD@<rds endpoint>:5432/xeal?sslmode=verify-full&sslrootcert=/etc/xeal/rds/global-bundle.pem
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL (the RDS connection URL; see deploy/lightsail/README.md)}
+  # The single CA that signs the RDS server, for the migration step (docker/entrypoint.sh). Found by remote-deploy.sh.
+  DB_MIGRATE_CA: /etc/xeal/rds/migrate-ca.pem
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SES_REGION: ${SES_REGION:-}
+  SES_ACCESS_KEY_ID: ${SES_ACCESS_KEY_ID:-}
+  SES_SECRET_ACCESS_KEY: ${SES_SECRET_ACCESS_KEY:-}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+  STORAGE_DRIVER: s3
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_REGION: ${S3_REGION:?set S3_REGION (the bucket's region, e.g. ap-south-1)}
+  S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET (create the private bucket first)}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Lightsail has no IAM role - set S3_ACCESS_KEY_ID (an IAM user limited to the bucket)}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  STORAGE_URL_MODE: ${STORAGE_URL_MODE:-proxy}
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+  SIGNING_P12_BASE64: ${SIGNING_P12_BASE64:?set SIGNING_P12_BASE64 (see README "Swap in a real signing certificate")}
+  SIGNING_P12_PASSPHRASE: ${SIGNING_P12_PASSPHRASE:?set SIGNING_P12_PASSPHRASE}
+  SIGNING_P12_PATH: ""
+  TSA_URL: ${TSA_URL:-}
+  SEAL_TRUSTED_FINGERPRINTS: ${SEAL_TRUSTED_FINGERPRINTS:-}
+  SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+  SIGNUP_ALLOWED_DOMAINS: ${SIGNUP_ALLOWED_DOMAINS:-}
+  ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+  SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
+  LEGAL_NAME: ${LEGAL_NAME:-}
+  LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:-}
+  LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
+  TRUSTED_PROXY_HOPS: "1"
+  MAIL_MAX_ATTACHMENT_MB: ${MAIL_MAX_ATTACHMENT_MB:-8}
+  SMS_PROVIDER: ${SMS_PROVIDER:-none}
+  MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+  MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
+
+# Amazon's RDS CA bundle and the single signing CA, both written by remote-deploy.sh before the containers start.
+x-rds-ca: &rds-ca /opt/xeal/rds:/etc/xeal/rds:ro
+
+services:
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      XEAL_DOMAIN: ${XEAL_DOMAIN:?set XEAL_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ../../docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  app:
+    build: ../..
+    restart: unless-stopped
+    command: ["web"]
+    environment:
+      <<: *app-env
+      # Jobs run in the separate worker service.
+      WORKER_MODE: "off"
+    volumes: [*rds-ca]
+    expose: ["3000"]
+
+  worker:
+    build: ../..
+    restart: unless-stopped
+    command: ["worker"]
+    depends_on: [app]
+    environment:
+      <<: *app-env
+    volumes: [*rds-ca]
+    # The worker serves no HTTP. Its liveness is reported by the app's /api/health (worker heartbeat).
+    healthcheck:
+      disable: true
+
+volumes:
+  caddy_data:
+  caddy_config:

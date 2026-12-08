@@ -1,0 +1,172 @@
+# Deploys Xeal to one Lightsail server (database: Amazon RDS) over SSH: build check, upload the commit and prod.env, then
+# deploy/lightsail/remote-deploy.sh builds and starts deploy/lightsail/docker-compose.yml on the server. A fresh
+# Ubuntu 24.04 instance needs nothing preinstalled, and an empty RDS instance needs no preparation: the first run
+# installs Docker, creates the database if it is missing, and the app creates its tables. Setup: deploy/lightsail/README.md
+#
+# Repository secrets:   LIGHTSAIL_HOST, LIGHTSAIL_SSH_KEY, PROD_ENV, (optional) LIGHTSAIL_KNOWN_HOSTS
+# Repository variables: (optional) LIGHTSAIL_USER, default "ubuntu"
+name: Deploy to Lightsail
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_build_check:
+        description: Skip the build check (emergency redeploys only; the server still builds)
+        type: boolean
+        default: false
+
+# One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-lightsail-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check the build
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_build_check) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      # The Dockerfile's build stage (npm ci, prisma generate, next build), exactly as the server builds it. Nothing
+      # is pushed; the layer cache makes later runs faster. No tests run here.
+      - name: Build the app
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: build
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: App settings match docker-compose.prod.yml
+        run: |
+          # The Lightsail compose file repeats the app's settings; fail if a setting was added to one and not the other.
+          keys() { yq 'explode(.) | .services.app.environment | keys | .[]' "$1" | grep -vxE 'DATABASE_URL|DB_MIGRATE_CA' | sort; }
+          diff <(keys docker-compose.prod.yml) <(keys deploy/lightsail/docker-compose.yml) \
+            || { echo "::error::deploy/lightsail/docker-compose.yml and docker-compose.prod.yml list different app settings (diff above)"; exit 1; }
+
+  deploy:
+    name: Deploy to Lightsail
+    needs: build
+    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ steps.config.outputs.app_url }}
+    env:
+      HOST: ${{ secrets.LIGHTSAIL_HOST }}
+      SSH_USER: ${{ vars.LIGHTSAIL_USER || 'ubuntu' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check required secrets
+        env:
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          PROD_ENV: ${{ secrets.PROD_ENV }}
+        run: |
+          missing=""
+          [ -n "$HOST" ]     || missing="$missing LIGHTSAIL_HOST"
+          [ -n "$SSH_KEY" ]  || missing="$missing LIGHTSAIL_SSH_KEY"
+          [ -n "$PROD_ENV" ] || missing="$missing PROD_ENV"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (see deploy/lightsail/README.md)"
+            exit 1
+          fi
+
+      - name: Write prod.env and validate it
+        id: config
+        env:
+          PROD_ENV: ${{ secrets.PROD_ENV }}
+        run: |
+          umask 077
+          # Secrets pasted from Windows may carry CRLF line endings.
+          printf '%s\n' "$PROD_ENV" | tr -d '\r' > "$RUNNER_TEMP/prod.env"
+          # Fails, naming the variable, when a required value (marked :? in the compose file) is empty.
+          docker compose -f deploy/lightsail/docker-compose.yml --env-file "$RUNNER_TEMP/prod.env" config -q
+          val() { sed -n "s/^$1=//p" "$RUNNER_TEMP/prod.env" | tail -1 | sed -e 's/^["'\'']//' -e 's/["'\'']$//'; }
+          url=$(val DATABASE_URL)
+          case "$url" in
+            postgres://*|postgresql://*) ;;
+            *) echo "::error::DATABASE_URL must start with postgresql:// (see deploy/lightsail/README.md)"; exit 1 ;;
+          esac
+          case "$url" in
+            *@postgres:*|*@localhost*|*@127.0.0.1*) echo "::error::DATABASE_URL must point at the RDS endpoint, not a local database"; exit 1 ;;
+          esac
+          case "$url" in
+            *"sslmode=verify-full"*"sslrootcert=/etc/xeal/rds/global-bundle.pem"*|*"sslrootcert=/etc/xeal/rds/global-bundle.pem"*"sslmode=verify-full"*) ;;
+            *) echo "::error::DATABASE_URL must end with ?sslmode=verify-full&sslrootcert=/etc/xeal/rds/global-bundle.pem so the database certificate is checked"; exit 1 ;;
+          esac
+          if [ "$(val MAIL_TRANSPORT)" = "ses" ] && { [ -z "$(val SES_ACCESS_KEY_ID)" ] || [ -z "$(val SES_SECRET_ACCESS_KEY)" ]; }; then
+            echo "::error::MAIL_TRANSPORT=ses on Lightsail needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY (there is no instance role)"; exit 1
+          fi
+          domain=$(val XEAL_DOMAIN | tr -d ' ')
+          echo "app_url=https://$domain" >> "$GITHUB_OUTPUT"
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::LIGHTSAIL_KNOWN_HOSTS is not set; trusting the host key seen now (set it to pin the key)."
+            ssh-keyscan -T 15 -t ed25519,ecdsa,rsa "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+            [ -s ~/.ssh/known_hosts ] || { echo "::error::Could not reach $HOST on port 22. Check the Lightsail firewall allows SSH."; exit 1; }
+          fi
+          cat > ~/.ssh/config <<EOF
+          Host server
+            HostName $HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            ServerAliveCountMax 10
+          EOF
+          ssh server 'echo "connected to $(hostname) as $(id -un)"; sudo -n true || { echo "user needs passwordless sudo"; exit 1; }'
+
+      - name: Upload release and prod.env
+        id: upload
+        run: |
+          rel="/opt/xeal/releases/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::12}"
+          ssh server "sudo mkdir -p /opt/xeal/releases && sudo chown \"\$(id -un):\" /opt/xeal /opt/xeal/releases && mkdir -p '$rel'"
+          git archive --format=tar HEAD | gzip -9 | ssh server "tar -xzf - -C '$rel'"
+          echo "$GITHUB_SHA" | ssh server "cat > '$rel/REVISION'"
+          ssh server "umask 077 && cat > /opt/xeal/prod.env.new && mv -f /opt/xeal/prod.env.new /opt/xeal/prod.env" < "$RUNNER_TEMP/prod.env"
+          echo "release=$rel" >> "$GITHUB_OUTPUT"
+
+      - name: Set up, build and start on the server
+        env:
+          REL: ${{ steps.upload.outputs.release }}
+        run: ssh server "sudo bash '$REL/deploy/lightsail/remote-deploy.sh' '$REL'"
+
+      - name: Check https://…/api/health
+        env:
+          APP_URL: ${{ steps.config.outputs.app_url }}
+        run: |
+          # The first deploy waits for DNS and for Caddy to obtain the TLS certificate.
+          for _ in $(seq 1 30); do
+            if body=$(curl -fsS --max-time 10 "$APP_URL/api/health"); then
+              echo "$body"
+              echo "### Deployed ${GITHUB_SHA::12} to $APP_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$APP_URL/api/health did not answer 200 within 5 minutes. The containers are healthy on the server, so check that XEAL_DOMAIN's DNS A record points at the Lightsail static IP and that the Lightsail firewall allows 80 and 443 (then: ssh in and run 'sudo xc logs caddy')."
+          exit 1
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key "$RUNNER_TEMP/prod.env"

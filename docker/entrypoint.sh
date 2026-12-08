@@ -15,9 +15,25 @@ if [ -z "$SIGNING_P12_BASE64" ] && [ -n "$SIGNING_P12_PATH" ] && [ ! -f "$SIGNIN
   fi
 fi
 
+# Migrations against a database that needs a verified TLS connection (RDS). The app (node-pg) and psql read a CA
+# bundle from the URL's sslrootcert. Prisma's migration engine instead reads ONE certificate from sslcert, and checks
+# it only with sslaccept=strict. DB_MIGRATE_CA names a file holding the single CA that signs the database server
+# (deploy/lightsail/remote-deploy.sh finds it); when it is set and not empty, the migration step uses it.
+migrate_url() {
+  if [ -n "$DB_MIGRATE_CA" ] && [ -s "$DB_MIGRATE_CA" ]; then
+    case "$DATABASE_URL" in
+      *sslrootcert=*)
+        printf '%s' "$DATABASE_URL" | sed -e "s#sslrootcert=[^&]*#sslcert=$DB_MIGRATE_CA#" -e 's/$/\&sslaccept=strict/'
+        return
+        ;;
+    esac
+  fi
+  printf '%s' "$DATABASE_URL"
+}
+
 case "${1:-web}" in
   web)
-    npx prisma migrate deploy
+    DATABASE_URL="$(migrate_url)" npx prisma migrate deploy
     if [ "$SEED_DEMO" = "1" ]; then npx tsx prisma/seed.ts || true; fi
     exec npx next start -p "${PORT:-3000}" -H "${HOSTNAME:-0.0.0.0}"
     ;;
