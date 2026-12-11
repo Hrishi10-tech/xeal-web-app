@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { FIELD_META, FIELD_ORDER, type FieldType } from "@/components/editor/field-meta";
 import { ConfirmDialog, PromptDialog } from "@/components/app/dialogs";
 import { snapMove, type Guides } from "@/components/editor/snap";
+import { PhoneInput, phoneError } from "@/components/editor/phone-input";
 
 type Role = "SIGNER" | "APPROVER" | "CC";
 
@@ -344,6 +345,12 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
         setTab("recipients");
         return false;
       }
+      const phoneErr = r.role !== "CC" ? phoneError(r.phone) : null;
+      if (phoneErr) {
+        toast.error(`${r.name.trim()}: ${phoneErr}`);
+        setTab("recipients");
+        return false;
+      }
     }
     setBusy("save");
     const res = await fetch(`/api/envelopes/${initial.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
@@ -635,13 +642,9 @@ export function EnvelopeEditor({ initial }: { initial: EditorInitial }) {
                     />
                   )}
                   {!initial.selfSign && r.role !== "CC" && (
-                    <Input
-                      placeholder="Mobile for SMS code, e.g. +14155550123 (optional)"
-                      type="tel"
+                    <PhoneInput
                       value={r.phone ?? ""}
-                      onChange={(e) => setRecipients((p) => p.map((x) => (x.key === r.key ? { ...x, phone: e.target.value } : x)))}
-                      aria-label="Mobile number"
-                      className="h-11 md:h-9"
+                      onChange={(phone) => setRecipients((p) => p.map((x) => (x.key === r.key ? { ...x, phone } : x)))}
                     />
                   )}
                   {!initial.selfSign && r.role !== "CC" && (
