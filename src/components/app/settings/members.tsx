@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/app/icons";
-import { assignableRoles, ORG_ROLES, ROLE_DESCRIPTION, ROLE_LABEL, type OrgRoleName, type Role } from "@/lib/roles";
+import { assignableRoles, ORG_ROLES, ROLE_DESCRIPTION, ROLE_LABEL, type Role } from "@/lib/roles";
 
 interface Member {
   id: string;
-  role: OrgRoleName;
+  role: Role;
   user: { id: string; name: string; email: string; twoFactorEnabled: boolean | null };
 }
 
@@ -23,7 +23,8 @@ export function Members({ members, myRole, myUserId }: { members: Member[]; myRo
   const router = useRouter();
   const grantable = assignableRoles(myRole);
   const canManage = grantable.length > 0;
-  const touchable = (target: OrgRoleName) => grantable.includes(target);
+  // A Super Admin's membership is set in the database only.
+  const touchable = (target: Role) => target !== "SUPER_ADMIN" && grantable.includes(target);
 
   return (
     <div className="space-y-4">
@@ -91,7 +92,7 @@ export function Members({ members, myRole, myUserId }: { members: Member[]; myRo
           </li>
         ))}
         <li>
-          <span className="text-foreground">{ROLE_LABEL.SUPER_ADMIN}:</span> every organization on this Xeal server (set by the server, not here)
+          <span className="text-foreground">{ROLE_LABEL.SUPER_ADMIN}:</span> every organization on this Xeal server (set in the database or by the server, not here)
         </li>
       </ul>
     </div>

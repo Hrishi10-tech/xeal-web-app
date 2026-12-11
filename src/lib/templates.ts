@@ -226,7 +226,7 @@ export async function ownerContext(t: Template): Promise<OrgContext> {
       brandSenderName: org.brandSenderName,
       brandLogoKey: org.brandLogoKey,
     },
-    role: m?.role ?? "MEMBER",
+    role: m?.role === "SUPER_ADMIN" && !user.emailVerified ? "ADMIN" : (m?.role ?? "MEMBER"),
   };
 }
 

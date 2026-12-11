@@ -1,7 +1,7 @@
 /**
  * Who may do what. Pure (no I/O) so the server, the browser and unit tests share one set of rules.
  *
- *   Super Admin  every organization (server setting SUPERADMIN_EMAILS, not stored per organization)
+ *   Super Admin  every organization (membership role SUPER_ADMIN set in the database, or server setting SUPERADMIN_EMAILS)
  *   Admin        their organizations: people, settings, API, every document; approves
  *   Manager      their organizations: Members' documents and their own; approves
  *   Member       their own documents; sending waits for approval when the organization requires it
@@ -11,6 +11,8 @@ export type OrgRoleName = "ADMIN" | "MANAGER" | "MEMBER";
 export type Role = OrgRoleName | "SUPER_ADMIN";
 
 export const ORG_ROLES: readonly OrgRoleName[] = ["ADMIN", "MANAGER", "MEMBER"];
+/** Roles whose documents a Manager does not see. */
+export const STAFF_ROLES: readonly Role[] = ["SUPER_ADMIN", "ADMIN", "MANAGER"];
 
 export const ROLE_LABEL: Record<Role, string> = {
   SUPER_ADMIN: "Super Admin",

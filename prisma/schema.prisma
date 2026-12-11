@@ -104,9 +104,10 @@ model RateLimit {
 
 // ───────────── Xeal domain ─────────────
 
-// Roles inside one organization. Super Admin is not a role here: it is a server setting (SUPERADMIN_EMAILS)
-// that reaches every organization.
+// Roles inside one organization. SUPER_ADMIN reaches every organization; it is set only in the database
+// (never from inside the app), and the server setting SUPERADMIN_EMAILS also makes someone a Super Admin.
 enum OrgRole {
+  SUPER_ADMIN
   ADMIN
   MANAGER
   MEMBER

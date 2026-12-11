@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Wordmark } from "@/components/brand/wordmark";
-import { getSession, isSuperAdmin } from "@/lib/rbac";
+import { getSession, isSuperAdmin, isSuperAdminUser } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/roles";
 import { AdminConsole, type AdminLogEntry, type AdminOrg, type AdminPerson } from "@/components/app/admin-console";
@@ -15,7 +15,7 @@ export const metadata = { title: "All organizations" };
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!isSuperAdmin(session.user)) notFound();
+  if (!(await isSuperAdminUser(session.user))) notFound();
   const sp = await searchParams;
   const tab = typeof sp.tab === "string" ? sp.tab : undefined;
 
@@ -58,7 +58,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     name: u.name,
     email: u.email,
     confirmed: Boolean(u.emailVerified),
-    superAdmin: isSuperAdmin(u),
+    superAdmin: isSuperAdmin(u, u.memberships.map((m) => m.role)),
     createdAt: u.createdAt.toISOString(),
     orgs: u.memberships.map((m) => ({ name: m.org.name, role: m.role })),
   }));

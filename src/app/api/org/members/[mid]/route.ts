@@ -10,7 +10,9 @@ type Ctx = { params: Promise<{ mid: string }> };
 async function load(orgId: string, mid: string) {
   const m = await prisma.membership.findUnique({ where: { id: mid } });
   if (!m || m.orgId !== orgId) throw notFound("Member not found");
-  return m;
+  // A Super Admin's membership is set in the database only.
+  if (m.role === "SUPER_ADMIN") throw forbidden();
+  return { ...m, role: m.role };
 }
 
 const otherAdmins = (orgId: string, excludingId: string) => prisma.membership.count({ where: { orgId, role: "ADMIN", id: { not: excludingId } } });

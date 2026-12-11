@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { forbidden, notFound, unauthorized, HttpError } from "@/lib/http";
 import type { Envelope } from "@/generated/prisma/client";
-import { can, envelopeAccessRule, parseEmailList, type Permission, type Role } from "@/lib/roles";
+import { can, envelopeAccessRule, parseEmailList, STAFF_ROLES, type Permission, type Role } from "@/lib/roles";
 
 export { can, assignableRoles, ROLE_LABEL, type Permission, type Role } from "@/lib/roles";
 
@@ -15,7 +15,7 @@ export interface OrgContext {
   sessionId: string;
   org: { id: string; name: string; slug: string; part11Enabled: boolean; sessionTimeoutMinutes: number; brandSenderName: string | null; brandLogoKey: string | null; approvalRequired?: boolean };
   role: Role;
-  /** Listed in SUPERADMIN_EMAILS (with a confirmed address): reaches every organization. */
+  /** SUPER_ADMIN membership or listed in SUPERADMIN_EMAILS (with a confirmed address): reaches every organization. */
   superAdmin?: boolean;
   /** Has a membership in this organization (a Super Admin may be looking in from outside). */
   member?: boolean;
@@ -25,10 +25,20 @@ export async function getSession(h?: Headers) {
   return auth.api.getSession({ headers: h ?? (await headers()) });
 }
 
-/** A Super Admin is a listed address that has been confirmed, so nobody can claim the power by signing up unverified. */
-export function isSuperAdmin(user: { email: string; emailVerified?: boolean | null }) {
+/**
+ * A Super Admin has a SUPER_ADMIN membership (set in the database) or a listed address, and a confirmed
+ * address either way, so nobody can claim the power by signing up unverified. `roles`: the user's membership roles.
+ */
+export function isSuperAdmin(user: { email: string; emailVerified?: boolean | null }, roles: readonly string[] = []) {
   if (!user.emailVerified) return false;
-  return parseEmailList(env().SUPERADMIN_EMAILS).has(user.email.trim().toLowerCase());
+  return roles.includes("SUPER_ADMIN") || parseEmailList(env().SUPERADMIN_EMAILS).has(user.email.trim().toLowerCase());
+}
+
+/** isSuperAdmin when the user's memberships are not loaded yet. */
+export async function isSuperAdminUser(user: { id: string; email: string; emailVerified?: boolean | null }) {
+  if (!user.emailVerified) return false;
+  if (isSuperAdmin(user)) return true;
+  return (await prisma.membership.count({ where: { userId: user.id, role: "SUPER_ADMIN" } })) > 0;
 }
 
 /** No organization to show: `no_org` for people waiting for an invitation, `no_org_super` for Super Admins. */
@@ -73,7 +83,7 @@ export async function requireOrg(h?: Headers): Promise<OrgContext> {
     emailVerified: Boolean(session.user.emailVerified),
   };
   const base = { user, sessionId: session.session.id };
-  if (isSuperAdmin(user)) {
+  if (isSuperAdmin(user, memberships.map((x) => x.role))) {
     const m = memberships.find((x) => x.orgId === wanted);
     const org = m?.org ?? (wanted ? await prisma.org.findUnique({ where: { id: wanted } }) : null) ?? memberships[0]?.org ?? null;
     if (!org) throw new NoOrgError(true);
@@ -81,7 +91,8 @@ export async function requireOrg(h?: Headers): Promise<OrgContext> {
   }
   if (memberships.length === 0) throw new NoOrgError(false);
   const m = memberships.find((x) => x.orgId === wanted) ?? memberships[0];
-  return { ...base, org: orgView(m.org), role: m.role, superAdmin: false, member: true };
+  // A SUPER_ADMIN membership with an unconfirmed address counts as Admin until the address is confirmed.
+  return { ...base, org: orgView(m.org), role: m.role === "SUPER_ADMIN" ? "ADMIN" : m.role, superAdmin: false, member: true };
 }
 
 /** For the Super Admin console: the signed-in user, who must be a Super Admin. */
@@ -89,7 +100,7 @@ export async function requireSuperAdmin(h?: Headers) {
   const session = await getSession(h);
   if (!session) throw unauthorized();
   const user = { id: session.user.id, email: session.user.email, name: session.user.name, emailVerified: Boolean(session.user.emailVerified) };
-  if (!isSuperAdmin(user)) throw forbidden();
+  if (!(await isSuperAdminUser(user))) throw forbidden();
   return user;
 }
 
@@ -107,7 +118,7 @@ export async function requirePermission(perm: Permission, h?: Headers): Promise<
 /** Is the creator an Admin or Manager here? Managers see Members' documents, not those of other staff. */
 async function creatorIsStaff(orgId: string, userId: string) {
   const m = await prisma.membership.findUnique({ where: { orgId_userId: { orgId, userId } }, select: { role: true } });
-  return m?.role === "ADMIN" || m?.role === "MANAGER";
+  return Boolean(m && STAFF_ROLES.includes(m.role));
 }
 
 /** Envelope-level access: Admins and Super Admins see all, Managers their own and Members', Members their own. */
@@ -137,7 +148,7 @@ export function envelopeScope(ctx: Pick<OrgContext, "role" | "user" | "org">) {
     return {
       orgId: ctx.org.id,
       ...hidden,
-      AND: [{ OR: [{ createdById: ctx.user.id }, { createdBy: { memberships: { none: { orgId: ctx.org.id, role: { in: ["ADMIN" as const, "MANAGER" as const] } } } } }] }],
+      AND: [{ OR: [{ createdById: ctx.user.id }, { createdBy: { memberships: { none: { orgId: ctx.org.id, role: { in: [...STAFF_ROLES] } } } } }] }],
     };
   }
   return { orgId: ctx.org.id, createdById: ctx.user.id, ...hidden };

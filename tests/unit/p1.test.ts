@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { signWebhook } from "@/lib/webhooks";
 import { generateApiKey, hashApiKey, parseBearer } from "@/lib/api-auth";
 import { parseBulkRows, bulkCsvHeader, type TemplateRole } from "@/lib/templates";
-import { can, assignableRoles, canAccessEnvelope } from "@/lib/rbac";
+import { can, assignableRoles, canAccessEnvelope, isSuperAdmin } from "@/lib/rbac";
 import { MockSmsProvider, E164 } from "@/lib/providers/sms";
 import { assertPublicHttpUrl } from "@/lib/ssrf";
 import { sniff } from "@/lib/upload";
@@ -21,6 +21,12 @@ describe("RBAC", () => {
     expect(assignableRoles("ADMIN")).toEqual(["ADMIN", "MANAGER", "MEMBER"]);
     expect(assignableRoles("MANAGER")).toEqual([]);
     expect(assignableRoles("MEMBER")).toEqual([]);
+  });
+  it("a SUPER_ADMIN membership makes a Super Admin, only with a confirmed address", () => {
+    const user = { email: "boss@example.com", emailVerified: true };
+    expect(isSuperAdmin(user, ["ADMIN", "SUPER_ADMIN"])).toBe(true);
+    expect(isSuperAdmin(user, ["ADMIN"])).toBe(false);
+    expect(isSuperAdmin({ ...user, emailVerified: false }, ["SUPER_ADMIN"])).toBe(false);
   });
   it("envelope access respects org and ownership", async () => {
     const org = { id: "o1", name: "", slug: "", part11Enabled: false, sessionTimeoutMinutes: 30, brandSenderName: null, brandLogoKey: null };

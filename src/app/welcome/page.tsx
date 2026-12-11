@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/brand/wordmark";
-import { getSession, requireOrg, isSuperAdmin } from "@/lib/rbac";
+import { getSession, requireOrg, isSuperAdminUser } from "@/lib/rbac";
 import { pendingInvitationsFor } from "@/lib/invitations";
 import { InvitationsBanner } from "@/components/app/invitations-banner";
 import { VerifyEmailBanner } from "@/components/app/verify-email-banner";
@@ -14,7 +14,7 @@ export const metadata = { title: "Waiting for an invitation" };
 export default async function WelcomePage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (isSuperAdmin(session.user)) redirect("/admin");
+  if (await isSuperAdminUser(session.user)) redirect("/admin");
   const inOrg = await requireOrg().then(
     () => true,
     () => false,

@@ -4,7 +4,7 @@ import { appendAudit, type AuditContext } from "@/lib/audit";
 import { queueEmail, dispatch } from "@/lib/email/outbox";
 import { conflict, forbidden, badRequest } from "@/lib/http";
 import { requireVerifiedEmail, type OrgContext } from "@/lib/rbac";
-import { can, needsApproval, parseEmailList } from "@/lib/roles";
+import { can, needsApproval, parseEmailList, STAFF_ROLES } from "@/lib/roles";
 import { sendEnvelope, assertSendable, userActor } from "@/lib/envelopes/service";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -24,7 +24,10 @@ async function approversFor(orgId: string, excludeUserId: string) {
   });
   if (staff.length > 0) return { people: staff.map((m) => m.user), fallback: false };
   const supers = [...parseEmailList(env().SUPERADMIN_EMAILS)];
-  const people = supers.length ? await prisma.user.findMany({ where: { email: { in: supers }, emailVerified: true, id: { not: excludeUserId } }, select: { id: true, email: true, name: true } }) : [];
+  const people = await prisma.user.findMany({
+    where: { emailVerified: true, id: { not: excludeUserId }, OR: [{ email: { in: supers } }, { memberships: { some: { role: "SUPER_ADMIN" } } }] },
+    select: { id: true, email: true, name: true },
+  });
   return { people, fallback: true };
 }
 
@@ -112,5 +115,5 @@ export function approvalQueueWhere(ctx: OrgContext): Prisma.EnvelopeWhereInput {
   const base: Prisma.EnvelopeWhereInput = { orgId: ctx.org.id, status: "AWAITING_APPROVAL", discardedAt: null, createdById: { not: ctx.user.id } };
   if (can(ctx.role, "envelope:read_all")) return base;
   // Managers: Members' documents only.
-  return { ...base, createdBy: { memberships: { none: { orgId: ctx.org.id, role: { in: ["ADMIN", "MANAGER"] } } } } };
+  return { ...base, createdBy: { memberships: { none: { orgId: ctx.org.id, role: { in: [...STAFF_ROLES] } } } } };
 }

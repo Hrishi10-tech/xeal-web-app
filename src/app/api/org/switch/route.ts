@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cookies } from "next/headers";
 import { route, parseJson, json, forbidden, unauthorized, notFound } from "@/lib/http";
-import { getSession, isSuperAdmin, ORG_COOKIE } from "@/lib/rbac";
+import { getSession, isSuperAdminUser, ORG_COOKIE } from "@/lib/rbac";
 import { logPlatform } from "@/lib/platform-audit";
 import { prisma } from "@/lib/db";
 
@@ -12,7 +12,7 @@ export const POST = route(async (req) => {
   const { orgId } = await parseJson(req, z.object({ orgId: z.string().min(1).max(64) }));
   const m = await prisma.membership.findUnique({ where: { orgId_userId: { orgId, userId: session.user.id } } });
   if (!m) {
-    if (!isSuperAdmin(session.user)) throw forbidden();
+    if (!(await isSuperAdminUser(session.user))) throw forbidden();
     const org = await prisma.org.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
     if (!org) throw notFound("Organization not found");
     await logPlatform(session.user, "org.opened", { orgId, detail: { name: org.name } });

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Icon } from "@/components/app/icons";
 import { LocalTime } from "@/components/app/local-time";
-import { ROLE_LABEL, type OrgRoleName } from "@/lib/roles";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 /** Opens an organization as a Super Admin (logged), then goes to its documents. */
 export function OpenOrgButton({ orgId, label = "Open" }: { orgId: string; label?: string }) {
@@ -54,7 +54,7 @@ export type AdminPerson = {
   confirmed: boolean;
   superAdmin: boolean;
   createdAt: string;
-  orgs: { name: string; role: OrgRoleName }[];
+  orgs: { name: string; role: Role }[];
 };
 export type AdminLogEntry = { id: string; createdAt: string; actorEmail: string; action: string; orgName: string | null; summary: string | null };
 
